@@ -1,0 +1,22 @@
+# Confirmed Decisions
+
+Anything not listed here is a proposal, not a decision.
+
+| ID | Decision |
+|---|---|
+| D-01 | Project: Smart City Traffic Simulation |
+| D-02 | Team name: PIXEL DRIVERS |
+| D-03 | C# + OpenGL through OpenTK, 2D |
+| D-04 | Direct OpenGL rendering; no game engines |
+| D-05 | Three.js is out of scope |
+| D-06 | Transformations use matrices inside the vertex shader |
+| D-07 | Animation uses `deltaTime`, not frame count |
+| D-08 | Agree scope and requirements before coding a step |
+| D-09 | Keep planning documents short and readable |
+| D-10 | Requirements should be single testable statements |
+| D-11 | Deadline: 27 December 2026 |
+| D-12 | Sun/clouds are represented by a moving cloud shadow in the top-down view |
+| D-13 | Scope is locked to seven scene elements; no new feature after day 6 |
+| D-14 | Record every new agreement in project documentation |
+| D-15 | Use a thin `Simulation` layer beside `Graphics`, `Scene`, and `Shaders` |
+| D-16 | Each member pushes their own understood contribution; no GitHub push without explicit agreement on exact content |
