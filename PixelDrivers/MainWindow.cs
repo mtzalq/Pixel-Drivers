@@ -61,8 +61,12 @@ public sealed class MainWindow : GameWindow
             float centre = (road.Y0 + road.Y1) * 0.5f;
             AddHorizontal(150f, centre - 35f, +1, 95f, 0);
             AddHorizontal(390f, centre - 35f, +1, 70f, 1);
+            AddHorizontal(1050f, centre - 35f, +1, 100f, 4);
+            AddHorizontal(1370f, centre - 35f, +1, 85f, 5);
             AddHorizontal(1450f, centre + 35f, -1, 110f, 2);
             AddHorizontal(1190f, centre + 35f, -1, 85f, 3);
+            AddHorizontal(650f, centre + 35f, -1, 90f, 6);
+            AddHorizontal(300f, centre + 35f, -1, 75f, 0);
         }
 
         // Cars on every vertical road (four in one direction, three in the other).
