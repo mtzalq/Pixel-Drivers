@@ -20,3 +20,5 @@ Anything not listed here is a proposal, not a decision.
 | D-14 | Record every new agreement in project documentation |
 | D-15 | Use a thin `Simulation` layer beside `Graphics`, `Scene`, and `Shaders` |
 | D-16 | Each member pushes their own understood contribution; no GitHub push without explicit agreement on exact content |
+| D-17 | The default city layout contains one horizontal road, one vertical road, and one intersection |
+| D-18 | Intersections are generated from configured road segments; each intersection owns an independent traffic signal clock |
