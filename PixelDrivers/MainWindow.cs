@@ -13,7 +13,6 @@ public sealed class MainWindow : GameWindow
     private Shader _shader = null!;
     private Renderer _renderer = null!;
     private City _city = null!;
-    private readonly SignalClock _signals = new();
     private readonly List<Car> _cars = new();
     private readonly List<ShapeBatch> _carMeshes = new();
     private ShapeBatch _signalBatch = null!;
@@ -38,53 +37,54 @@ public sealed class MainWindow : GameWindow
             Path.Combine(shaderFolder, "basic.frag"));
         _renderer = new Renderer(_shader);
 
-        _city = new City();
-        _signalBatch = new ShapeBatch();
+        // Change these road lists to add/remove roads and their intersections.
+        _city = new City(
+            new[] { (730f, 870f) }, // vertical roads
+            new[] { (430f, 570f) }  // horizontal roads
+        );
 
-        // The world is drawn in its own pixel coordinates, so the projection is
-        // fixed to the city size and the window simply stretches it.
-        _projection = Matrix4.CreateOrthographicOffCenter(0f, City.Width, City.Height, 0f, -1f, 1f);
+        _signalBatch = new ShapeBatch();
+        _projection = Matrix4.CreateOrthographicOffCenter(
+            0f, City.Width, City.Height, 0f, -1f, 1f);
 
         BuildCars();
     }
 
     private void BuildCars()
     {
-        // One mesh per colour, reused by every car of that colour.
         foreach (var colour in Palette.Cars)
-        {
             _carMeshes.Add(Car.BuildMesh(colour));
+
+        // Four cars in each direction on every horizontal road.
+        foreach (var road in _city.HorizontalRoads)
+        {
+            float centre = (road.Y0 + road.Y1) * 0.5f;
+            AddHorizontal(150f, centre - 35f, +1, 95f, 0);
+            AddHorizontal(390f, centre - 35f, +1, 70f, 1);
+            AddHorizontal(1450f, centre + 35f, -1, 110f, 2);
+            AddHorizontal(1190f, centre + 35f, -1, 85f, 3);
         }
 
-        // East-bound lane of the top road, then west-bound, and so on.
-        AddHorizontal(190f, 315f, +1, 95f, 0);
-        AddHorizontal(320f, 315f, +1, 70f, 1);
-        AddHorizontal(700f, 385f, -1, 110f, 2);
-        AddHorizontal(880f, 385f, -1, 85f, 3);
-        AddHorizontal(1310f, 315f, +1, 100f, 4);
-        AddHorizontal(236f, 765f, +1, 90f, 5);
-        AddHorizontal(760f, 695f, -1, 105f, 0);
-        AddHorizontal(930f, 695f, -1, 75f, 6);
-        AddHorizontal(1400f, 765f, +1, 120f, 1);
-
-        AddVertical(455f, 150f, +1, 90f, 3);
-        AddVertical(525f, 610f, -1, 105f, 4);
-        AddVertical(525f, 890f, -1, 80f, 2);
-        AddVertical(1075f, 120f, +1, 115f, 5);
-        AddVertical(1145f, 500f, -1, 95f, 1);
-        AddVertical(1075f, 900f, +1, 70f, 6);
+        // Cars on every vertical road (four in one direction, three in the other).
+        foreach (var road in _city.VerticalRoads)
+        {
+            float centre = (road.X0 + road.X1) * 0.5f;
+            AddVertical(centre - 35f, 120f, +1, 90f, 3);
+            AddVertical(centre - 35f, 350f, +1, 105f, 4);
+            AddVertical(centre - 35f, 650f, +1, 80f, 2);
+            AddVertical(centre - 35f, 880f, +1, 115f, 5);
+            AddVertical(centre + 35f, 900f, -1, 95f, 1);
+            AddVertical(centre + 35f, 600f, -1, 70f, 6);
+            AddVertical(centre + 35f, 300f, -1, 100f, 0);
+        }
     }
 
     private void AddHorizontal(float x, float y, int direction, float speed, int colourIndex)
     {
         _cars.Add(new Car
         {
-            X = x,
-            Y = y,
-            Direction = direction,
-            Horizontal = true,
-            Speed = speed,
-            Colour = Palette.Cars[colourIndex]
+            X = x, Y = y, Direction = direction, Horizontal = true,
+            Speed = speed, Colour = Palette.Cars[colourIndex]
         });
     }
 
@@ -92,12 +92,8 @@ public sealed class MainWindow : GameWindow
     {
         _cars.Add(new Car
         {
-            X = x,
-            Y = y,
-            Direction = direction,
-            Horizontal = false,
-            Speed = speed,
-            Colour = Palette.Cars[colourIndex]
+            X = x, Y = y, Direction = direction, Horizontal = false,
+            Speed = speed, Colour = Palette.Cars[colourIndex]
         });
     }
 
@@ -106,29 +102,23 @@ public sealed class MainWindow : GameWindow
         base.OnUpdateFrame(args);
 
         if (KeyboardState.IsKeyDown(Keys.Escape))
-        {
             Close();
-        }
 
         float deltaTime = (float)args.Time;
-        _signals.Update(deltaTime);
+
+        foreach (Intersection intersection in _city.Intersections)
+            intersection.Signals.Update(deltaTime);
 
         foreach (var car in _cars)
-        {
-            car.Update(deltaTime, _signals);
-        }
+            car.Update(deltaTime, _city.Intersections);
 
         KeepCarsApart();
     }
 
-    /// <summary>
-    /// Stops a faster car from driving through a slower one in the same lane.
-    /// Cars are grouped by lane and direction, then pushed back from the car in front.
-    /// </summary>
+    /// <summary>Prevents a faster car from driving through a slower car in the same lane.</summary>
     private void KeepCarsApart()
     {
         const float minimumGap = 64f;
-
         var lanes = new Dictionary<(bool Horizontal, float Lane, int Direction), List<Car>>();
 
         foreach (var car in _cars)
@@ -170,17 +160,13 @@ public sealed class MainWindow : GameWindow
     protected override void OnRenderFrame(FrameEventArgs args)
     {
         base.OnRenderFrame(args);
-
         GL.Clear(ClearBufferMask.ColorBufferBit);
 
-        // The static city, one draw call.
         _renderer.Draw(_city.Static, Matrix4.Identity, _view, _projection);
 
-        // Traffic lights, rebuilt each frame because their colours change.
         BuildSignalHeads();
         _renderer.Draw(_signalBatch, Matrix4.Identity, _view, _projection);
 
-        // Cars: one shared mesh, one model matrix each.
         foreach (var car in _cars)
         {
             ShapeBatch mesh = _carMeshes[ColourIndex(car.Colour)];
@@ -193,9 +179,7 @@ public sealed class MainWindow : GameWindow
     private int ColourIndex(Color4 colour)
     {
         for (int i = 0; i < Palette.Cars.Length; i++)
-        {
             if (Palette.Cars[i] == colour) return i;
-        }
         return 0;
     }
 
@@ -203,25 +187,26 @@ public sealed class MainWindow : GameWindow
     {
         _signalBatch.Clear();
 
-        foreach (var (xa, xb) in City.VerticalRoads)
+        foreach (Intersection intersection in _city.Intersections)
         {
-            foreach (var (ya, yb) in City.HorizontalRoads)
-            {
-                float cx = (xa + xb) * 0.5f;
-                float cy = (ya + yb) * 0.5f;
+            var signals = intersection.Signals;
+            float xa = intersection.VerticalRoad.X0;
+            float ya = intersection.HorizontalRoad.Y0;
+            float cx = intersection.CenterX;
+            float cy = intersection.CenterY;
 
-                int eastWest = _signals.EastWestGreen ? 2 : (_signals.EastWestYellow ? 1 : 0);
-                int northSouth = _signals.NorthSouthGreen ? 2 : (_signals.NorthSouthYellow ? 1 : 0);
+            int eastWest = signals.EastWestGreen ? 2 : (signals.EastWestYellow ? 1 : 0);
+            int northSouth = signals.NorthSouthGreen ? 2 : (signals.NorthSouthYellow ? 1 : 0);
 
-                AddSignalHead(xa - 42f, cy, eastWest);
-                AddSignalHead(cx, ya - 42f, northSouth);
-            }
+            AddSignalHead(xa - 42f, cy, eastWest);
+            AddSignalHead(cx, ya - 42f, northSouth);
         }
     }
 
     private void AddSignalHead(float cx, float cy, int state)
     {
-        _signalBatch.AddRoundedRect(cx - 13f, cy - 34f, cx + 13f, cy + 34f, 7f, Palette.Housing);
+        _signalBatch.AddRoundedRect(
+            cx - 13f, cy - 34f, cx + 13f, cy + 34f, 7f, Palette.Housing);
 
         Color4 red = state == 0 ? Palette.Red : Palette.LightOff;
         Color4 yellow = state == 1 ? Palette.Yellow : Palette.LightOff;
