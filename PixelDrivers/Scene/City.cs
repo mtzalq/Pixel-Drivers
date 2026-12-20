@@ -58,7 +58,8 @@ public sealed record ApproachMarking(
 /// <summary>One building instance for shadow/roof model matrices.</summary>
 public sealed record BuildingInstance(
     float X0, float Y0, float X1, float Y1,
-    bool HasRoofDetail, bool ReflectRoof)
+    bool HasRoofDetail, bool ReflectRoof,
+    int HeightLevel = 1, int Kind = 0)
 {
     public Vector2 Centre => new((X0 + X1) * 0.5f, (Y0 + Y1) * 0.5f);
     public float Width => X1 - X0;
@@ -107,6 +108,10 @@ public sealed class City
     public int CentreLineSegmentCount { get; private set; }
     public int EdgeLineSegmentCount { get; private set; }
     public int CurbSegmentCount { get; private set; }
+    public int ParkingLotCount { get; private set; }
+    public int CourtyardCount { get; private set; }
+    public int StreetFurnitureCount { get; private set; }
+    public int TreeCount { get; private set; }
 
     /// <summary>Default city: one vertical road, one horizontal road, one intersection.</summary>
     public City()
@@ -162,6 +167,7 @@ public sealed class City
         }
         AddBlockGreenery(blocks);
         AddBuildings(blocks);
+        AddParcelFeatures(blocks);
         AddTrees(blocks);
 
         // Sidewalks continue through the extension; perpendicular roads
@@ -185,6 +191,7 @@ public sealed class City
 
         AddCurbs();
         AddSidewalkJoints();
+        AddStreetFurniture();
         AddRoadSurfaceDetail();
 
         // Rounded curb corners: asphalt extends into the corner along a
@@ -326,8 +333,8 @@ public sealed class City
                 // Deterministic per-cell seed: same building every run,
                 // wherever the window happens to reveal it.
                 var random = new Random(col * 73856093 ^ row * 19349663 ^ 0x5f3759df);
-                float intendedW = random.Next(96, 126);
-                float intendedH = random.Next(80, 106);
+                float intendedW = random.Next(102, 141);
+                float intendedH = random.Next(86, 119);
 
                 // Scale to fit the block inset around the centre; never
                 // shift, so neighbouring grid buildings cannot overlap.
@@ -388,6 +395,7 @@ public sealed class City
                 Buildings.AddRect(wx, wy, wx + 12f, wy + 8f, Palette.Window);
             }
         }
+        AddBuildingCharacter(x, y, w, h, inset, random);
         // Building outlines are lecture Bresenham lines (thick-stamped).
         Buildings.DrawLineBresenham(new Vector2(x, y), new Vector2(x + w, y), 3f, Palette.RoofEdge);
         Buildings.DrawLineBresenham(new Vector2(x + w, y), new Vector2(x + w, y + h), 3f, Palette.RoofEdge);
@@ -398,10 +406,217 @@ public sealed class City
         // Roof plant is a shared asymmetric mesh instanced per building;
         // alternate buildings reflect it (see MainWindow/Transforms).
         bool hasRoof = random.NextDouble() < 0.62;
-        _ = random.NextDouble(); _ = random.NextDouble();
+        int heightLevel = 1 + random.Next(0, 3);
+        if (random.NextDouble() < 0.38) return;
+        int kind = random.Next(0, 4);
         _ = random.NextDouble(); _ = random.NextDouble();
         BuildingInstances.Add(new BuildingInstance(
-            x, y, x + w, y + h, hasRoof, reflectRoof));
+            x, y, x + w, y + h, hasRoof, reflectRoof, heightLevel, kind));
+    }
+
+    /// <summary>
+    /// Layer 10 building families. Variation is deterministic and
+    /// silhouette/value led: shops get awnings/sign bands, offices
+    /// window bands, warehouses loading doors, homes garden/solar
+    /// roofs. Detail stays low contrast so traffic reads first.
+    /// </summary>
+    private void AddBuildingCharacter(
+        float x, float y, float w, float h, float inset, Random random)
+    {
+        if (random.NextDouble() < 0.38) return;
+        int kind = random.Next(0, 4);
+        // South/east facade strips imply height in top-down view.
+        Buildings.AddRect(x + 3, y + h - 7, x + w - 3, y + h - 2,
+            Palette.RoofEdge);
+        Buildings.AddRect(x + w - 7, y + 3, x + w - 2, y + h - 3,
+            Palette.RoofDetail);
+
+        switch (kind)
+        {
+            case 0: // Shop: striped awning + sign band on south edge.
+                for (float ax = x + 10; ax < x + w - 18; ax += 16)
+                    Buildings.AddRect(ax, y + h - 16, ax + 8, y + h - 7,
+                        ((int)(ax / 16) % 2 == 0) ? Palette.AwningA : Palette.AwningB);
+                Buildings.AddRect(x + 14, y + inset + 4, x + w - 14,
+                    y + inset + 11, Palette.SignA);
+                break;
+            case 1: // Office: calm window bands.
+                for (float wy = y + inset + 10; wy < y + h - inset - 12; wy += 22)
+                    Buildings.AddRect(x + inset + 8, wy, x + w - inset - 8,
+                        wy + 7, Palette.Window);
+                break;
+            case 2: // Warehouse: loading doors + roof vents.
+                for (float dx = x + 14; dx < x + w - 24; dx += 30)
+                    Buildings.AddRect(dx, y + h - 18, dx + 18, y + h - 5,
+                        Palette.Door);
+                Buildings.DrawCircleMidpoint(new Vector2(x + w * 0.72f, y + h * 0.34f),
+                    7, Palette.RoofDetail);
+                Buildings.DrawCircleMidpoint(new Vector2(x + w * 0.30f, y + h * 0.62f),
+                    5, Palette.RoofDetail);
+                break;
+            default: // Homes: garden roof or solar panels.
+                if (random.NextDouble() < 0.5)
+                {
+                    Buildings.AddRoundedRect(x + inset + 8, y + inset + 8,
+                        x + w * 0.58f, y + h - inset - 8, 8, Palette.GrassDark);
+                    Buildings.DrawCircleMidpoint(
+                        new Vector2(x + w * 0.34f, y + h * 0.5f), 9, Palette.Tree);
+                }
+                else
+                {
+                    for (float px = x + inset + 8; px < x + w - inset - 22; px += 28)
+                    for (float py = y + inset + 8; py < y + h - inset - 16; py += 22)
+                        Buildings.AddRect(px, py, px + 20, py + 14,
+                            Palette.GlassDark);
+                }
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Parking lots and courtyards on the same absolute parcel grid as
+    /// buildings. A parcel is used only where it does not overlap a
+    /// building, so blocks stop reading as empty waffle cells while
+    /// resize extension remains the same city.
+    /// </summary>
+    private void AddParcelFeatures(List<(float X0, float Y0, float X1, float Y1)> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            for (float gy = MathF.Ceiling(block.Y0 / 140f) * 140f; gy < block.Y1 - 70; gy += 140)
+            for (float gx = MathF.Ceiling(block.X0 / 160f) * 160f; gx < block.X1 - 90; gx += 160)
+            {
+                int col = (int)MathF.Floor(gx / 160f);
+                int row = (int)MathF.Floor(gy / 140f);
+                var random = new Random(col * 1103515245 ^ row * 12345 ^ 0x51ab);
+                double roll = random.NextDouble();
+                if (roll > 0.52) continue;
+                float w = 88 + random.Next(0, 24);
+                float h = 62 + random.Next(0, 20);
+                float x = Math.Clamp(gx + 88, block.X0 + 10, block.X1 - w - 10);
+                float y = Math.Clamp(gy + 72, block.Y0 + 10, block.Y1 - h - 10);
+                if (x + w > block.X1 - 8 || y + h > block.Y1 - 8) continue;
+                bool hitsBuilding = BuildingRects.Any(b =>
+                    x < b.X1 + 8 && x + w > b.X0 - 8 &&
+                    y < b.Y1 + 8 && y + h > b.Y0 - 8);
+                if (hitsBuilding) continue;
+
+                if (roll < 0.30) AddParkingLot(x, y, w, h, random);
+                else AddCourtyard(x, y, w, h, random);
+            }
+        }
+    }
+
+    private void AddParkingLot(float x, float y, float w, float h, Random random)
+    {
+        ParkingLotCount++;
+        Static.AddRoundedRect(x, y, x + w, y + h, 8, Palette.ParkedAsphalt);
+        int stalls = Math.Max(3, (int)(w / 28));
+        float stallW = w / stalls;
+        for (int i = 0; i <= stalls; i++)
+            Static.AddRect(x + i * stallW - 1, y + 8, x + i * stallW + 1,
+                y + h - 8, Palette.ParkingLine);
+        Static.AddRect(x + 8, y + h * 0.5f - 1, x + w - 8, y + h * 0.5f + 1,
+            Palette.ParkingLine);
+        // A few parked silhouettes, smaller than traffic and clearly
+        // inside stalls; they are city dressing, not simulation cars.
+        for (int i = 0; i < stalls; i++)
+        {
+            if (random.NextDouble() > 0.75) continue;
+            float cx = x + stallW * (i + 0.5f);
+            float cy = y + (random.NextDouble() < 0.5 ? h * 0.27f : h * 0.73f);
+            Color4 colour = Palette.Cars[random.Next(Palette.Cars.Length)];
+            Static.AddRoundedRect(cx - 9, cy - 17, cx + 9, cy + 17, 5,
+                Palette.CarOutline);
+            Static.AddRoundedRect(cx - 7, cy - 15, cx + 7, cy + 15, 4, colour);
+            Static.AddRoundedRect(cx - 5, cy - 7, cx + 5, cy + 6, 3,
+                Palette.GlassDark);
+            Static.AddRect(cx - 5, cy - 15, cx + 5, cy - 11, Palette.Glass);
+        }
+    }
+
+    private void AddCourtyard(float x, float y, float w, float h, Random random)
+    {
+        CourtyardCount++;
+        Static.AddRoundedRect(x, y, x + w, y + h, 14, Palette.Grass);
+        Static.AddRoundedRect(x + 10, y + 10, x + w - 10, y + h - 10, 10,
+            Palette.Plaza);
+        Static.AddRect(x + w * 0.5f - 5, y + 8, x + w * 0.5f + 5, y + h - 8,
+            Palette.Path);
+        Static.AddRect(x + 8, y + h * 0.5f - 5, x + w - 8, y + h * 0.5f + 5,
+            Palette.Path);
+        Static.DrawCircleMidpoint(new Vector2(x + w * 0.5f, y + h * 0.5f),
+            13, Palette.GrassDark);
+        Static.DrawCircleMidpoint(new Vector2(x + w * 0.5f, y + h * 0.5f),
+            8, Palette.TreeLight);
+        foreach (float bx in new[] { x + 22, x + w - 34 })
+        foreach (float by in new[] { y + 20, y + h - 28 })
+            Static.AddRoundedRect(bx, by, bx + 14, by + 6, 3, Palette.Bench);
+        if (random.NextDouble() < 0.7)
+        {
+            Static.DrawCircleMidpoint(new Vector2(x + 24, y + h - 24), 11,
+                Palette.Tree);
+            Static.DrawCircleMidpoint(new Vector2(x + w - 24, y + 24), 9,
+                Palette.TreeLight);
+        }
+    }
+
+    /// <summary>
+    /// Sidewalk lamps, benches and planters on an absolute rhythm,
+    /// segmented away from crossing roads and approach furniture.
+    /// </summary>
+    private void AddStreetFurniture()
+    {
+        foreach (var (y0, y1) in _horizontalRoads)
+        {
+            var exclusions = _verticalRoads
+                .Select(r => (r.X0 - 95, r.X1 + 95)).ToList();
+            for (float x = MathF.Ceiling(BoundsX0 / 180f) * 180f; x < BoundsX1; x += 180)
+            {
+                if (exclusions.Any(e => x >= e.Item1 && x <= e.Item2)) continue;
+                AddLamp(x, y0 - 13);
+                AddPlanter(x + 72, y1 + 13);
+                if (((int)(x / 180) & 1) == 0) AddBench(x + 118, y0 - 13, true);
+            }
+        }
+        foreach (var (x0, x1) in _verticalRoads)
+        {
+            var exclusions = _horizontalRoads
+                .Select(r => (r.Y0 - 95, r.Y1 + 95)).ToList();
+            for (float y = MathF.Ceiling(BoundsY0 / 180f) * 180f; y < BoundsY1; y += 180)
+            {
+                if (exclusions.Any(e => y >= e.Item1 && y <= e.Item2)) continue;
+                AddLamp(x1 + 13, y);
+                AddPlanter(x0 - 13, y + 72);
+                if (((int)(y / 180) & 1) == 0) AddBench(x1 + 13, y + 118, false);
+            }
+        }
+    }
+
+    private void AddLamp(float x, float y)
+    {
+        StreetFurnitureCount++;
+        Static.DrawCircleMidpoint(new Vector2(x + 2, y + 3), 7, Palette.CastShadow);
+        Static.DrawCircleMidpoint(new Vector2(x, y), 6.5f, Palette.LampPost);
+        Static.DrawCircleMidpoint(new Vector2(x, y), 4, Palette.LampGlow);
+    }
+
+    private void AddPlanter(float x, float y)
+    {
+        StreetFurnitureCount++;
+        Static.AddRoundedRect(x - 13, y - 8, x + 13, y + 8, 5, Palette.Curb);
+        Static.AddRoundedRect(x - 10, y - 5, x + 10, y + 5, 4, Palette.GrassDark);
+        Static.DrawCircleMidpoint(new Vector2(x - 5, y), 5, Palette.Tree);
+        Static.DrawCircleMidpoint(new Vector2(x + 5, y), 4, Palette.TreeLight);
+    }
+
+    private void AddBench(float x, float y, bool horizontal)
+    {
+        StreetFurnitureCount++;
+        if (horizontal)
+            Static.AddRoundedRect(x - 17, y - 5, x + 17, y + 5, 3, Palette.Bench);
+        else
+            Static.AddRoundedRect(x - 5, y - 17, x + 5, y + 17, 3, Palette.Bench);
     }
 
     /// <summary>Door + canopy on the side facing the nearest street edge.</summary>
@@ -493,6 +708,21 @@ public sealed class City
                 Static.DrawCircleMidpoint(new Vector2(x - r * 0.28f, y - r * 0.28f),
                     r * 0.62f, Palette.TreeLight);
                 Static.DrawCircleMidpoint(new Vector2(x, y), 2.6f, Palette.TreeTrunk);
+                TreeCount++;
+                if (random.NextDouble() < 0.38)
+                {
+                    float cx = x + r + 9, cy = y + r * 0.55f;
+                    if (cx + r * 0.7f < block.X1 - 4 && cy + r * 0.7f < block.Y1 - 4 &&
+                        !BuildingRects.Any(b => cx + r > b.X0 - 4 && cx - r < b.X1 + 4 &&
+                                                cy + r > b.Y0 - 4 && cy - r < b.Y1 + 4))
+                    {
+                        Static.DrawCircleMidpoint(new Vector2(cx, cy), r * 0.72f,
+                            Palette.TreeLight);
+                        Static.DrawCircleMidpoint(new Vector2(cx, cy), 2.2f,
+                            Palette.TreeTrunk);
+                        TreeCount++;
+                    }
+                }
             }
         }
     }
@@ -513,6 +743,7 @@ public sealed class City
             foreach (float wheel in new[] { lane - 19f, lane + 19f })
                 Static.AddRect(a, wheel - 3.5f, b, wheel + 3.5f, Palette.TyreTrack);
             AddAsphaltPatches(horizontal: true, y0, y1);
+            AddManholes(horizontal: true, y0, y1);
         }
         foreach (var (x0, x1) in _verticalRoads)
         {
@@ -523,6 +754,28 @@ public sealed class City
             foreach (float wheel in new[] { lane - 19f, lane + 19f })
                 Static.AddRect(wheel - 3.5f, a, wheel + 3.5f, b, Palette.TyreTrack);
             AddAsphaltPatches(horizontal: false, x0, x1);
+            AddManholes(horizontal: false, x0, x1);
+        }
+    }
+
+
+    private void AddManholes(bool horizontal, float roadStart, float roadEnd)
+    {
+        float centre = (roadStart + roadEnd) * 0.5f;
+        for (float at = -1440f; at < 3300f; at += 360f)
+        {
+            int seed = (int)(at / 360f) * 131 + (int)centre + (horizontal ? 7 : 19);
+            var random = new Random(seed);
+            if (random.NextDouble() > 0.5) continue;
+            float along = at + random.Next(0, 160);
+            float across = centre + (random.NextDouble() < 0.5 ? -35 : 35);
+            bool inBox = horizontal
+                ? _verticalRoads.Any(r => along > r.X0 - 80 && along < r.X1 + 80)
+                : _horizontalRoads.Any(r => along > r.Y0 - 80 && along < r.Y1 + 80);
+            if (inBox) continue;
+            Vector2 c = horizontal ? new(along, across) : new(across, along);
+            Static.DrawCircleMidpoint(c, 8, Palette.Manhole);
+            Static.DrawCircleMidpoint(c, 5, Palette.RoadPatch);
         }
     }
 

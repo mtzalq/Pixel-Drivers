@@ -55,6 +55,7 @@ public sealed class TrafficSimulation
     private readonly List<Car> _cars = new();
     private int _nextRouteIndex;
     private int _nextColourIndex;
+    private int _nextVehicleIndex;
     private int _nextSpeedIndex;
     private float _spawnTimer;
     private readonly Dictionary<Car, float> _yellowCommitments = new();
@@ -454,7 +455,7 @@ public sealed class TrafficSimulation
             foreach (float distance in candidates.OrderBy(distance => distance))
             {
                 float cruiseSpeed = 82f + ((routeIndex + _cars.Count) % 5) * 4f;
-                _cars.Add(new Car(route, distance, cruiseSpeed, NextColour()));
+                _cars.Add(CreateCar(route, distance, cruiseSpeed));
             }
         }
 
@@ -505,8 +506,7 @@ public sealed class TrafficSimulation
                 continue;
 
             float cruiseSpeed = 82f + (_nextSpeedIndex++ % 5) * 4f;
-            _cars.Add(new Car(route, spawnDistance, cruiseSpeed, NextColour(),
-                cruiseSpeed * 0.65f));
+            _cars.Add(CreateCar(route, spawnDistance, cruiseSpeed, cruiseSpeed * 0.65f));
             TotalSpawned++;
             return;
         }
@@ -554,7 +554,7 @@ public sealed class TrafficSimulation
                     continue;
 
                 float cruiseSpeed = 82f + ((routeIndex + _cars.Count) % 5) * 4f;
-                _cars.Add(new Car(route, distance, cruiseSpeed, NextColour()));
+                _cars.Add(CreateCar(route, distance, cruiseSpeed));
             }
         }
     }
@@ -576,6 +576,41 @@ public sealed class TrafficSimulation
             Heading.South => rect.Y1 - route.Start.Y,
             _ => route.Start.Y - rect.Y0
         };
+
+    private Car CreateCar(Route route, float distance, float cruiseSpeed,
+        float? initialSpeed = null)
+    {
+        // Period-24 deterministic fleet: mostly ordinary cars, with
+        // taxi/police rare enough not to become a costume parade.
+        VehicleType[] pattern =
+        {
+            VehicleType.Sedan, VehicleType.Hatchback, VehicleType.Sedan,
+            VehicleType.Suv, VehicleType.Sedan, VehicleType.Van,
+            VehicleType.Hatchback, VehicleType.Sedan, VehicleType.Suv,
+            VehicleType.Sedan, VehicleType.Taxi, VehicleType.Hatchback,
+            VehicleType.Sedan, VehicleType.Suv, VehicleType.Sedan,
+            VehicleType.Van, VehicleType.Hatchback, VehicleType.Sedan,
+            VehicleType.Suv, VehicleType.Sedan, VehicleType.Police,
+            VehicleType.Hatchback, VehicleType.Sedan, VehicleType.Suv
+        };
+        VehicleType type = pattern[_nextVehicleIndex++ % pattern.Length];
+        OpenTK.Mathematics.Color4 colour = type switch
+        {
+            VehicleType.Taxi => Palette.TaxiYellow,
+            VehicleType.Police => Palette.PoliceWhite,
+            VehicleType.Van => Palette.VanSilver,
+            _ => NextColour()
+        };
+        float speedFactor = type switch
+        {
+            VehicleType.Van => 0.92f,
+            VehicleType.Suv => 0.97f,
+            VehicleType.Hatchback => 1.03f,
+            _ => 1f
+        };
+        return new Car(route, distance, cruiseSpeed * speedFactor, colour,
+            initialSpeed, type);
+    }
 
     private OpenTK.Mathematics.Color4 NextColour()
     {

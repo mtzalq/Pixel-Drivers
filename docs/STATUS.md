@@ -42,6 +42,40 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
+## Layer 10 vehicle/city visuals v2 awaiting Wenza test
+
+- `feature/10-vehicle-city-visuals-v2` from layer 09 (`4c915c4`), not
+  merged. Wenza asked for more car/city development before Controls.
+  Design review used parallel car/city/QA agents and the adapted local
+  visual-design skill principles (flat top-down track, silhouette/value
+  first, calm background, screenshot critique gate); no external code,
+  scripts, textures or copied assets.
+- Six vehicle silhouettes in one unchanged 72x50 collision envelope:
+  sedan/taxi/police 70x40 body (48 footprint), hatchback 62x40 (48,
+  front-bumper aligned), SUV/van 70x44 (50). Taxi checker/roof sign,
+  generic police navy bands/light bar, SUV roof rails, van blank cargo
+  roof/panel seams/sliding-door rail/rear doors. Larger headlights vs
+  thin tail bar, lighter windscreen than rear glass, per-type sheared
+  midpoint-ellipse shadows capped away from the centreline. Traffic
+  geometry, stop lines, queues and spawn clearance are unchanged.
+- City: larger varied footprints, height-implying facade strips and
+  height-scaled cast shadows; shop awnings/signs, office window bands,
+  warehouse loading doors/vents, garden/solar roofs; deterministic
+  parking lots with stalls/parked silhouettes and courtyards with
+  paths/benches/trees on the absolute parcel grid; sidewalk lamps,
+  benches and planters segmented away from approaches; clustered
+  trees; manholes. Resize extension remains seamless, no bars/stretch.
+- Plan shift: controls 11, pedestrians/cloud 12, HUD/Rush Hour 13,
+  turning 14 if time, final integration 15.
+- Verified 2026-12-20: build 0 warnings/0 errors; self-test PASS
+  1x1/2x2/3x2/4x2/3x3, minimum bumper gap 14.0-16.0 px, 0 overlap,
+  0 red crossings, 0 stopped-in-box, 0 conflicts; graphics line
+  primitives=5/5 with parking/courtyard/furniture/tree counts > 0.
+  Xvfb screenshots 1x1/2x2/3x2/4x2, segment zoom and resize
+  1920x800/900x1300/640x400 inspected.
+- If Wenza rejects this layer, return to
+  `feature/09-vehicle-city-visuals`; `main` unchanged.
+
 ## Layer 09 vehicle/city visuals awaiting Wenza test
 
 - `feature/09-vehicle-city-visuals` from layer 08, not merged. Wenza

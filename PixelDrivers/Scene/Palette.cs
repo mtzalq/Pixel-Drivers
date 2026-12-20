@@ -71,11 +71,31 @@ public static class Palette
     /// </summary>
     public static readonly Color4[] Cars =
     {
-        Rgb(204, 64, 54), Rgb(44, 102, 178), Rgb(242, 184, 52),
+        Rgb(204, 64, 54), Rgb(44, 102, 178), Rgb(150, 54, 72),
         Rgb(70, 158, 96), Rgb(140, 84, 178), Rgb(238, 122, 66),
         Rgb(36, 150, 160), Rgb(238, 238, 240), Rgb(96, 108, 124),
         Rgb(196, 84, 122)
     };
+
+    public static readonly Color4 TaxiYellow = Rgb(242, 184, 52);
+    public static readonly Color4 TaxiCream = Rgb(250, 244, 214);
+    public static readonly Color4 PoliceNavy = Rgb(34, 52, 96);
+    public static readonly Color4 PoliceBlue = Rgb(54, 110, 220);
+    public static readonly Color4 PoliceWhite = Rgb(244, 246, 248);
+    public static readonly Color4 VanSilver = Rgb(214, 218, 222);
+    public static readonly Color4 VanAccent = Rgb(64, 140, 150);
+    public static readonly Color4 ParkedAsphalt = Rgb(74, 80, 90);
+    public static readonly Color4 ParkingLine = Rgb(226, 224, 210);
+    public static readonly Color4 Plaza = Rgb(216, 205, 184);
+    public static readonly Color4 Path = Rgb(196, 182, 154);
+    public static readonly Color4 Bench = Rgb(128, 92, 62);
+    public static readonly Color4 LampPost = Rgb(62, 68, 76);
+    public static readonly Color4 LampGlow = Rgb(255, 226, 150);
+    public static readonly Color4 AwningA = Rgb(176, 84, 72);
+    public static readonly Color4 AwningB = Rgb(72, 128, 128);
+    public static readonly Color4 SignA = Rgb(220, 164, 72);
+    public static readonly Color4 SignB = Rgb(92, 148, 176);
+    public static readonly Color4 Manhole = Rgb(42, 47, 56);
 
     private static Color4 Rgb(int r, int g, int b)
         => new Color4(r / 255f, g / 255f, b / 255f, 1f);

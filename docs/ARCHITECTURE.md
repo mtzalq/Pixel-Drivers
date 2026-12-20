@@ -72,3 +72,16 @@ entrances, and absolute-grid seeded grass/trees clear of buildings,
 so the resize extension stays consistent. `Scene/Palette.cs` holds
 the muted building hues and 10 car paints. No new files, textures,
 or simulation rules.
+
+
+## Layer 10 vehicle/city visuals v2
+
+`Scene/Car.cs` owns `VehicleType` and per-type pixel specs. All types
+share the 72x50 collision envelope; painted bodies are front-bumper
+aligned inside it, so `TrafficSimulation` geometry is unchanged and
+only its deterministic vehicle factory chooses type/colour/speed
+factor. `MainWindow` caches meshes by (type, colour) and shadows by
+type. `Scene/City.cs` generates building character, parking lots,
+courtyards and street furniture deterministically from absolute grids,
+segmented away from roads/approaches, so resize extension matches the
+core. Counts are exposed for the self-test.

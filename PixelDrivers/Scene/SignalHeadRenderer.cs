@@ -20,7 +20,9 @@ namespace PixelDrivers.Scene;
 /// from a post on the driver's right sidewalk across that lane only.
 /// A subtle dark offset shadow keeps the overhead read. The face
 /// downstream edge (63 px before the road) clears the stopped leader's
-/// bumper (62) and the stop line (52-58), so it occludes neither.
+/// bumper (62) and the stop line (52-58). Layer 10 shifts the face
+/// 18 px toward the driver's-right curb so a queued leader's roof and
+/// direction stay readable under the overhead face.
 /// Drawn after the cars. No coloured stop-line strip.
 /// </summary>
 public static class SignalHeadRenderer
@@ -56,16 +58,16 @@ public static class SignalHeadRenderer
             float before = ApproachGeometry.FaceCentreBeforeEdge;
 
             faces.Add(new SignalFace(intersection.Id, ApproachDirection.Eastbound,
-                new Vector2(xa - before, cy + lane),
+                new Vector2(xa - before, cy + lane + 18f),
                 ApproachGeometry.FaceSpan, ApproachGeometry.FaceThickness));
             faces.Add(new SignalFace(intersection.Id, ApproachDirection.Westbound,
-                new Vector2(xb + before, cy - lane),
+                new Vector2(xb + before, cy - lane - 18f),
                 ApproachGeometry.FaceSpan, ApproachGeometry.FaceThickness));
             faces.Add(new SignalFace(intersection.Id, ApproachDirection.Southbound,
-                new Vector2(cx - lane, ya - before),
+                new Vector2(cx - lane - 18f, ya - before),
                 ApproachGeometry.FaceSpan, ApproachGeometry.FaceThickness));
             faces.Add(new SignalFace(intersection.Id, ApproachDirection.Northbound,
-                new Vector2(cx + lane, yb + before),
+                new Vector2(cx + lane + 18f, yb + before),
                 ApproachGeometry.FaceSpan, ApproachGeometry.FaceThickness));
         }
         return faces;
@@ -131,7 +133,7 @@ public static class SignalHeadRenderer
         // driver's right sidewalk (52 px right of the lane centre puts
         // the post mid-sidewalk) across the controlled lane only. It
         // must not reach into the opposing lane.
-        Vector2 post = headCentre - driverLeft * 52f;
+        Vector2 post = headCentre - driverLeft * 34f;
         batch.DrawLineBresenham(post, leftEnd, 6f, Palette.Housing);
         batch.DrawCircleMidpoint(post, 7f, Palette.Housing);
         batch.DrawCircleMidpoint(post, 3f, Palette.Curb);

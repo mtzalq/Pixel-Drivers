@@ -226,17 +226,26 @@ public static class SelfTest
             // Layer 09: bigger car still fits its 70 px lane with
             // clearance to centreline and curb, and the detailed mesh
             // (wheels/glass/lights/mirrors/seams) is actually built.
-            Car.Length == 72f && Car.Width == 50f && Car.BodyWidth == 38f &&
+            Car.Length == 72f && Car.Width == 50f && Car.BodyWidth == 44f &&
             Car.Width < City.RoadWidth * 0.5f &&
             Palette.Cars.Length >= 10 &&
-            Car.BuildMesh(Palette.Cars[0]).VertexCount > 300;
+            Enum.GetValues<VehicleType>().All(type =>
+                Car.PaintedLength(type) <= Car.Length &&
+                Car.PaintedWidth(type) <= Car.Width &&
+                Car.BuildMesh(Palette.Cars[0], type).VertexCount > 300 &&
+                Car.BuildShadowMesh(type).VertexCount > 10) &&
+            city.ParkingLotCount > 0 && city.CourtyardCount > 0 &&
+            city.StreetFurnitureCount > 0 && city.TreeCount > 0;
 
         detail =
             $"bresenham={bresenham.Count} dda={dda.Count} circleR8={circle.Count} " +
             $"ellipse31x17={ellipse.Count} primitives={primitives.Count}/5 " +
             $"lampFans={lampFans.Count} faceLoops={faceLoops.Count} " +
             $"points={city.StaticPoints.VertexCount} lineVerts={city.StaticLines.VertexCount} " +
-            $"sidewalkJoints={city.SidewalkJointCount} shearDet=1 reflectDet=-1";
+            $"sidewalkJoints={city.SidewalkJointCount} shearDet=1 reflectDet=-1 " +
+            $"parking={city.ParkingLotCount} courtyards={city.CourtyardCount} " +
+            $"furniture={city.StreetFurnitureCount} trees={city.TreeCount} " +
+            $"carVerts={string.Join(",", Enum.GetValues<VehicleType>().Select(t => Car.BuildMesh(Palette.Cars[0], t).VertexCount))}";
         return algorithms && primitiveOk && transforms;
     }
 
@@ -277,21 +286,21 @@ public static class SelfTest
             Intersection intersection = city.Intersections.Single(
                 i => i.Id == marking.IntersectionId);
 
-            // Arrow and face centred in the same right-hand lane.
+            // Arrow in the right-hand lane; face shifted 18 px to the curb.
             bool laneOk = marking.Direction switch
             {
                 ApproachDirection.Eastbound =>
                     Math.Abs(marking.ArrowCentre.Y - (intersection.CenterY + 35f)) < 0.01f &&
-                    Math.Abs(face.Centre.Y - marking.ArrowCentre.Y) < 0.01f,
+                    Math.Abs(face.Centre.Y - (marking.ArrowCentre.Y + 18f)) < 0.01f,
                 ApproachDirection.Westbound =>
                     Math.Abs(marking.ArrowCentre.Y - (intersection.CenterY - 35f)) < 0.01f &&
-                    Math.Abs(face.Centre.Y - marking.ArrowCentre.Y) < 0.01f,
+                    Math.Abs(face.Centre.Y - (marking.ArrowCentre.Y - 18f)) < 0.01f,
                 ApproachDirection.Southbound =>
                     Math.Abs(marking.ArrowCentre.X - (intersection.CenterX - 35f)) < 0.01f &&
-                    Math.Abs(face.Centre.X - marking.ArrowCentre.X) < 0.01f,
+                    Math.Abs(face.Centre.X - (marking.ArrowCentre.X - 18f)) < 0.01f,
                 _ =>
                     Math.Abs(marking.ArrowCentre.X - (intersection.CenterX + 35f)) < 0.01f &&
-                    Math.Abs(face.Centre.X - marking.ArrowCentre.X) < 0.01f
+                    Math.Abs(face.Centre.X - (marking.ArrowCentre.X + 18f)) < 0.01f
             };
 
             bool insideMap =

@@ -15,8 +15,8 @@ public sealed class MainWindow : GameWindow
     private Renderer _renderer = null!;
     private City _city = null!;
     private TrafficSimulation _simulation = null!;
-    private readonly List<ShapeBatch> _carMeshes = new();
-    private ShapeBatch _carShadowMesh = null!;
+    private readonly Dictionary<(VehicleType, Color4), ShapeBatch> _carMeshes = new();
+    private readonly Dictionary<VehicleType, ShapeBatch> _carShadowMeshes = new();
     private ShapeBatch _buildingShadowMesh = null!;
     private ShapeBatch _roofMesh = null!;
     private ShapeBatch _signalBatch = null!;
@@ -60,7 +60,8 @@ public sealed class MainWindow : GameWindow
         );
         _simulation = new TrafficSimulation(_city, CurrentVisibleRect());
         _signalBatch = new ShapeBatch();
-        _carShadowMesh = Car.BuildShadowMesh();
+        foreach (VehicleType type in Enum.GetValues<VehicleType>())
+            _carShadowMeshes[type] = Car.BuildShadowMesh(type);
         _buildingShadowMesh = BuildUnitSquare(Palette.CastShadow);
         _roofMesh = BuildRoofMesh();
 
@@ -69,12 +70,11 @@ public sealed class MainWindow : GameWindow
 
     private void BuildCars()
     {
-        // One mesh per colour, reused by every car of that colour.
-        // Car placement and movement now belong to TrafficSimulation.
-        foreach (var colour in Palette.Cars)
-        {
-            _carMeshes.Add(Car.BuildMesh(colour));
-        }
+        // One mesh per type/colour pair actually used by the fleet.
+        foreach (VehicleType type in Enum.GetValues<VehicleType>())
+        foreach (Color4 colour in Palette.Cars.Append(Palette.TaxiYellow)
+                     .Append(Palette.PoliceWhite).Append(Palette.VanSilver))
+            _carMeshes[(type, colour)] = Car.BuildMesh(colour, type);
     }
 
     protected override void OnUpdateFrame(FrameEventArgs args)
@@ -127,7 +127,8 @@ public sealed class MainWindow : GameWindow
                 Transforms.Scale(building.Width, building.Height) *
                 Transforms.ShearX(0.22f) *
                 Transforms.Translate(
-                    building.Centre.X + 10f, building.Centre.Y + 12f);
+                    building.Centre.X + 7f + building.HeightLevel * 5f,
+                    building.Centre.Y + 8f + building.HeightLevel * 6f);
             _renderer.Draw(_buildingShadowMesh, shadow, _view, projection);
         }
         _renderer.Draw(_city.Buildings, Matrix4.Identity, _view, projection);
@@ -149,10 +150,10 @@ public sealed class MainWindow : GameWindow
 
         // Car shadows (midpoint-ellipse TriangleFan, sheared), then cars.
         foreach (var car in _simulation.Cars)
-            _renderer.Draw(_carShadowMesh, car.ShadowModel, _view, projection);
+            _renderer.Draw(_carShadowMeshes[car.Type], car.ShadowModel, _view, projection);
         foreach (var car in _simulation.Cars)
         {
-            ShapeBatch mesh = _carMeshes[ColourIndex(car.Colour)];
+            ShapeBatch mesh = _carMeshes[(car.Type, car.Colour)];
             _renderer.Draw(mesh, car.Model, _view, projection);
         }
 
@@ -192,14 +193,6 @@ public sealed class MainWindow : GameWindow
         return mesh;
     }
 
-    private int ColourIndex(Color4 colour)
-    {
-        for (int i = 0; i < Palette.Cars.Length; i++)
-        {
-            if (Palette.Cars[i] == colour) return i;
-        }
-        return 0;
-    }
 
     protected override void OnResize(ResizeEventArgs e)
     {

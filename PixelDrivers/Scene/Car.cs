@@ -5,216 +5,306 @@ using PixelDrivers.Simulation;
 
 namespace PixelDrivers.Scene;
 
+/// <summary>Silhouette families shown in traffic (Layer 10).</summary>
+public enum VehicleType
+{
+    Sedan,
+    Hatchback,
+    Suv,
+    Van,
+    Taxi,
+    Police
+}
+
 /// <summary>
-/// One car following a fixed route. Its route position and tangent become
-/// a single model matrix, and the vertex shader does the transforming.
+/// One car following a fixed route. Layer 10 adds six readable vehicle
+/// silhouettes while deliberately keeping one 72x50 collision envelope
+/// for every type. Shorter painted bodies are front-bumper aligned, so
+/// stop lines, queue gaps, spawn clearance and intersection occupancy
+/// do not change when a hatchback replaces a sedan. This is a visual
+/// variety layer, not a second traffic-geometry refactor.
 ///
-/// Layer 09 vehicle redesign, inspired by the readability principles of
-/// top-down city/traffic games (Mini Motorways, Pocket City, GTA 1/2):
-/// a larger silhouette that fills more of its lane, a tapered nose so
-/// heading reads instantly, a dark glass cabin with a body-colour roof,
-/// visible wheels/mirrors/lights, and restrained panel detail. All
-/// geometry is primitives and lecture raster algorithms; no textures or
-/// copied assets. Length/Width are the collision footprint (Width
-/// includes wheels and mirrors), so simulation spacing, spawn checks,
-/// and intersection occupancy automatically use the bigger car.
+/// Meshes are authored in pixels and divided by 72 on both axes. The
+/// uniform model scale keeps midpoint wheels circular and makes every
+/// dimension below mean exactly what it says, including the outline.
 /// </summary>
 public sealed class Car
 {
-    /// <summary>Collision length, bumper to bumper (was 58 in layer 08).</summary>
     public const float Length = 72f;
-    /// <summary>Collision width including wheels/mirrors (was 32 nominal,
-    /// about 46 across the old protruding wheels).</summary>
     public const float Width = 50f;
-    /// <summary>Painted body width; the 70 px lane keeps 10 px clear
-    /// on each side of the full 50 px footprint.</summary>
-    public const float BodyWidth = 38f;
+    public const float BodyWidth = 44f;
 
-    public Car(Route route, float distance, float cruiseSpeed, Color4 colour, float? initialSpeed = null)
+    private sealed record Spec(
+        float PaintedLength, float BodyHalfWidth, float FootprintHalfWidth,
+        float NoseHalfWidth, float RearHalfWidth,
+        float CabinRear, float CabinFront, float RoofRear, float RoofFront,
+        float WheelFront, float WheelRear, float WheelRadius);
+
+    private static Spec GetSpec(VehicleType type) => type switch
+    {
+        VehicleType.Hatchback => new(62, 20, 24, 15, 19.5f, -27, 15, -21, 5, 19, -19, 6),
+        VehicleType.Suv => new(70, 22, 25, 17, 20, -27, 19, -23, 10, 23, -23, 7),
+        VehicleType.Van => new(70, 22, 25, 17, 21, 13, 27, -33, 12, 24, -23, 6.5f),
+        _ => new(70, 20, 24, 15, 18, -21, 17, -14, 7, 22, -22, 6)
+    };
+
+    public static float PaintedLength(VehicleType type) => GetSpec(type).PaintedLength;
+    public static float PaintedWidth(VehicleType type) => GetSpec(type).FootprintHalfWidth * 2f;
+
+    public Car(Route route, float distance, float cruiseSpeed, Color4 colour,
+        float? initialSpeed = null, VehicleType type = VehicleType.Sedan)
     {
         Route = route;
         Distance = distance;
         CruiseSpeed = cruiseSpeed;
         Speed = initialSpeed ?? cruiseSpeed * 0.75f;
         Colour = colour;
+        Type = type;
     }
 
     public Route Route { get; }
-
-    /// <summary>Distance travelled along the route, measured at the car centre.</summary>
     public float Distance { get; set; }
-
-    /// <summary>Preferred free-flow speed for this car, in pixels per second.</summary>
     public float CruiseSpeed { get; }
-
-    /// <summary>Current speed, changed by acceleration and braking.</summary>
     public float Speed { get; set; }
-
     public Color4 Colour { get; }
-
+    public VehicleType Type { get; }
     public Vector2 Position => Route.PointAt(Distance);
     public float Angle => Route.TangentAngleAt(Distance);
-
-    // Row-vector composition reads in application order:
-    // scale unit mesh -> rotate to heading -> translate to route point.
     public Matrix4 Model => ModelAt(Position, Angle);
 
     public static Matrix4 ModelAt(Vector2 position, float angle) =>
-        Transforms.Scale(Length, 66f) *
+        Transforms.Scale(Length, Length) *
         Transforms.Rotate(angle) *
         Transforms.Translate(position.X, position.Y);
 
-    /// <summary>
-    /// Sun-cast shadow: same placement, recentred, sheared in world
-    /// space (fixed sun), then offset. Shear is the visible Layer 08
-    /// transformation; traffic logic never reads the shadow.
-    /// </summary>
-    public Matrix4 ShadowModel => ShadowModelAt(Position, Angle);
+    public Matrix4 ShadowModel => ShadowModelAt(Position, Angle, Type);
 
-    public static Matrix4 ShadowModelAt(Vector2 position, float angle) =>
-        ModelAt(position, angle) *
-        Transforms.Translate(-position.X, -position.Y) *
-        Transforms.ShearX(0.22f) *
-        Transforms.Translate(position.X + 7f, position.Y + 9f);
-
-    /// <summary>Midpoint-ellipse shadow mesh in unit local space.</summary>
-    public static ShapeBatch BuildShadowMesh()
+    public static Matrix4 ShadowModelAt(Vector2 position, float angle,
+        VehicleType type = VehicleType.Sedan)
     {
+        bool tall = type is VehicleType.Suv or VehicleType.Van;
+        float offsetX = tall ? 8f : 6f;
+        float offsetY = tall ? 10f : 8f;
+        return ModelAt(position, angle) *
+               Transforms.Translate(-position.X, -position.Y) *
+               Transforms.ShearX(0.18f) *
+               Transforms.Translate(position.X + offsetX, position.Y + offsetY);
+    }
+
+    public static ShapeBatch BuildShadowMesh(VehicleType type = VehicleType.Sedan)
+    {
+        Spec s = GetSpec(type);
         var mesh = new ShapeBatch(PrimitiveType.TriangleFan);
+        float ry = MathF.Min(s.BodyHalfWidth + 3f, 24f);
         mesh.DrawEllipseMidpointFan(
-            Vector2.Zero, 0.56f, 0.39f, Palette.CastShadow,
-            pixelsPerUnit: Length);
+            new Vector2(FrontOffset(s) / Length, 0),
+            (s.PaintedLength * 0.5f + 2f) / Length, ry / Length,
+            Palette.CastShadow, pixelsPerUnit: Length);
         return mesh;
     }
 
-    /// <summary>
-    /// The car shape in local space: one unit long, pointing along +X.
-    /// Local Y is scaled by 66, so the painted body spans
-    /// y -0.294..0.294 (about 39 px) and wheels/mirrors
-    /// reach y +/-0.368 (50 px footprint).
-    /// </summary>
-    public static ShapeBatch BuildMesh(Color4 colour)
+    private static float FrontOffset(Spec s) => (Length - s.PaintedLength) * 0.5f;
+    private static Vector2 P(float x, float y) => new(x / Length, y / Length);
+
+    private static void Rect(ShapeBatch m, float x0, float y0, float x1, float y1, Color4 c) =>
+        m.AddRect(x0 / Length, y0 / Length, x1 / Length, y1 / Length, c);
+
+    private static void Rounded(ShapeBatch m, float x0, float y0, float x1, float y1,
+        float radius, Color4 c) =>
+        m.AddRoundedRect(x0 / Length, y0 / Length, x1 / Length, y1 / Length,
+            radius / Length, c, pixelsPerUnit: Length);
+
+    private static void Circle(ShapeBatch m, float x, float y, float radius, Color4 c) =>
+        m.DrawCircleMidpoint(P(x, y), radius / Length, c, pixelsPerUnit: Length);
+
+    private static void Line(ShapeBatch m, float x0, float y0, float x1, float y1,
+        float thickness, Color4 c) =>
+        m.DrawLineBresenham(P(x0, y0), P(x1, y1), thickness, c, pixelsPerUnit: Length);
+
+    private static void Quad(ShapeBatch m, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color4 colour)
     {
+        m.AddTriangle(P(a.X, a.Y), P(b.X, b.Y), P(c.X, c.Y), colour);
+        m.AddTriangle(P(a.X, a.Y), P(c.X, c.Y), P(d.X, d.Y), colour);
+    }
+
+    public static ShapeBatch BuildMesh(Color4 colour, VehicleType type = VehicleType.Sedan)
+    {
+        Spec s = GetSpec(type);
+        float o = FrontOffset(s);
+        float front = 35f;
+        float rear = front - s.PaintedLength;
+        float half = s.BodyHalfWidth;
         var mesh = new ShapeBatch();
         Color4 dark = Shade(colour, 0.72f);
         Color4 darker = Shade(colour, 0.52f);
         Color4 light = Shade(colour, 1.14f);
+        if (colour.R > 0.9f && colour.G > 0.9f && colour.B > 0.9f)
+            light = Shade(colour, 0.94f);
 
-        // Wheels first: dark midpoint circles tucked under the body
-        // edges, with a small hub dot, so they read as tyres from above
-        // without the old toy-like protruding discs.
-        foreach (float wx in new[] { 0.315f, -0.315f })
-        foreach (float wy in new[] { -0.295f, 0.295f })
-        {
-            mesh.DrawCircleMidpoint(new Vector2(wx, wy), 0.082f, Palette.Wheel,
-                pixelsPerUnit: Length);
-            mesh.DrawCircleMidpoint(new Vector2(wx, wy), 0.034f, Palette.WheelHub,
-                pixelsPerUnit: Length);
-        }
-
-        // Dark outline silhouette, slightly larger than the body, gives
-        // the crisp separation from asphalt that top-down games use.
-        AddBodyPolygon(mesh, grow: 0.016f, Palette.CarOutline);
-        // Main painted body: tapered nose, fuller rear haunches.
-        AddBodyPolygon(mesh, grow: 0f, colour);
-        // Lower side shading along both flanks.
-        mesh.AddRect(-0.46f, -0.294f, 0.36f, -0.238f, dark);
-        mesh.AddRect(-0.46f, 0.238f, 0.36f, 0.294f, dark);
-        // Bonnet panel, lighter, narrowing toward the nose.
-        AddQuad(mesh,
-            new Vector2(0.24f, -0.205f), new Vector2(0.465f, -0.145f),
-            new Vector2(0.465f, 0.145f), new Vector2(0.24f, 0.205f), light);
-        // Boot/trunk panel behind the cabin.
-        AddQuad(mesh,
-            new Vector2(-0.485f, -0.205f), new Vector2(-0.335f, -0.225f),
-            new Vector2(-0.335f, 0.225f), new Vector2(-0.485f, 0.205f), dark);
-
-        // Glasshouse: one dark cabin volume, then body-colour roof.
-        mesh.AddRoundedRect(-0.315f, -0.235f, 0.245f, 0.235f, 0.075f,
-            Palette.GlassDark, pixelsPerUnit: Length);
-        // Windscreen highlight band at the front of the glass.
-        AddQuad(mesh,
-            new Vector2(0.115f, -0.205f), new Vector2(0.225f, -0.175f),
-            new Vector2(0.225f, 0.175f), new Vector2(0.115f, 0.205f),
-            Palette.Glass);
-        // Rear window band.
-        AddQuad(mesh,
-            new Vector2(-0.295f, -0.185f), new Vector2(-0.215f, -0.205f),
-            new Vector2(-0.215f, 0.205f), new Vector2(-0.295f, 0.185f),
-            Palette.GlassBack);
-        // Roof panel with a soft centre highlight.
-        mesh.AddRoundedRect(-0.205f, -0.195f, 0.105f, 0.195f, 0.055f,
-            colour, pixelsPerUnit: Length);
-        mesh.AddRect(-0.165f, -0.045f, 0.065f, 0.045f, light);
-        // Side-window strips between roof edge and body flank.
-        mesh.AddRect(-0.19f, -0.232f, 0.09f, -0.198f, Palette.Glass);
-        mesh.AddRect(-0.19f, 0.198f, 0.09f, 0.232f, Palette.Glass);
-
-        // Mirrors at the base of the windscreen.
-        mesh.AddRoundedRect(0.145f, -0.368f, 0.225f, -0.292f, 0.028f,
-            darker, pixelsPerUnit: Length);
-        mesh.AddRoundedRect(0.145f, 0.292f, 0.225f, 0.368f, 0.028f,
-            darker, pixelsPerUnit: Length);
-
-        // Front bumper/grille and headlights: heading cue number one.
-        mesh.AddRect(0.462f, -0.155f, 0.498f, 0.155f, darker);
-        mesh.AddRoundedRect(0.435f, -0.265f, 0.495f, -0.165f, 0.030f,
-            Palette.Headlight, pixelsPerUnit: Length);
-        mesh.AddRoundedRect(0.435f, 0.165f, 0.495f, 0.265f, 0.030f,
-            Palette.Headlight, pixelsPerUnit: Length);
-        // Rear bumper and tail lights.
-        mesh.AddRect(-0.498f, -0.205f, -0.468f, 0.205f, darker);
-        mesh.AddRoundedRect(-0.495f, -0.275f, -0.445f, -0.175f, 0.026f,
-            Palette.TailLight, pixelsPerUnit: Length);
-        mesh.AddRoundedRect(-0.495f, 0.175f, -0.445f, 0.275f, 0.026f,
-            Palette.TailLight, pixelsPerUnit: Length);
-
-        // Door seams and handles as lecture Bresenham lines.
+        foreach (float wx in new[] { o + s.WheelFront, o + s.WheelRear })
         foreach (float side in new[] { -1f, 1f })
         {
-            float y = side * 0.262f;
-            mesh.DrawLineBresenham(new Vector2(0.10f, y), new Vector2(0.10f, side * 0.205f),
-                1.6f, darker, pixelsPerUnit: Length);
-            mesh.DrawLineBresenham(new Vector2(-0.16f, y), new Vector2(-0.16f, side * 0.205f),
-                1.6f, darker, pixelsPerUnit: Length);
-            mesh.DrawLineBresenham(new Vector2(0.015f, y), new Vector2(0.075f, y),
-                2.2f, darker, pixelsPerUnit: Length);
-            mesh.DrawLineBresenham(new Vector2(-0.245f, y), new Vector2(-0.185f, y),
-                2.2f, darker, pixelsPerUnit: Length);
+            float wy = side * (half - 2f);
+            Rounded(mesh, wx - s.WheelRadius - 2, wy - 5, wx + s.WheelRadius + 2,
+                wy + 5, 4, Palette.CarOutline);
+            Circle(mesh, wx, wy, s.WheelRadius, Palette.Wheel);
+            Circle(mesh, wx, wy, s.WheelRadius * 0.42f, Palette.WheelHub);
+            Circle(mesh, wx, wy, 1.6f, Palette.CarOutline);
         }
 
+        AddBodyPolygon(mesh, s, o, grow: 1.2f, Palette.CarOutline);
+        AddBodyPolygon(mesh, s, o, grow: 0f, colour);
+
+        Rect(mesh, rear + 3, -half, o + 25, -half + 4, dark);
+        Rect(mesh, rear + 3, half - 4, o + 25, half, dark);
+        Quad(mesh, new(o + 17, -half + 5), new(front - 2, -s.NoseHalfWidth + 2),
+            new(front - 2, s.NoseHalfWidth - 2), new(o + 17, half - 5), light);
+        if (type != VehicleType.Van)
+            Quad(mesh, new(rear + 2, -s.RearHalfWidth + 3),
+                new(o + s.CabinRear + 2, -half + 4),
+                new(o + s.CabinRear + 2, half - 4),
+                new(rear + 2, s.RearHalfWidth - 3), dark);
+
+        if (type == VehicleType.Van)
+        {
+            Rounded(mesh, o + s.RoofRear, -half + 3, o + s.RoofFront, half - 3,
+                5, light);
+            Line(mesh, o - 18, -half + 5, o - 18, half - 5, 1.6f, darker);
+            Line(mesh, o - 2, -half + 5, o - 2, half - 5, 1.6f, darker);
+            foreach (float side in new[] { -1f, 1f })
+                Line(mesh, o - 28, side * (half - 3), o + 10, side * (half - 3),
+                    2f, darker);
+            Line(mesh, rear + 2, 0, rear + 9, 0, 2f, darker);
+            Rect(mesh, rear + 2, -13, rear + 7, -4, Palette.GlassBack);
+            Rect(mesh, rear + 2, 4, rear + 7, 13, Palette.GlassBack);
+        }
+
+        Rounded(mesh, o + s.CabinRear, -half + 4, o + s.CabinFront, half - 4,
+            6, Palette.GlassDark);
+        Quad(mesh, new(o + s.CabinFront - 11, -half + 6),
+            new(o + s.CabinFront - 1, -half + 8),
+            new(o + s.CabinFront - 1, half - 8),
+            new(o + s.CabinFront - 11, half - 6), Palette.Glass);
+        if (type != VehicleType.Van)
+            Quad(mesh, new(o + s.CabinRear + 1, -half + 7),
+                new(o + s.CabinRear + 8, -half + 5),
+                new(o + s.CabinRear + 8, half - 5),
+                new(o + s.CabinRear + 1, half - 7), Palette.GlassBack);
+        Rounded(mesh, o + s.RoofRear, -half + 6, o + s.RoofFront, half - 6,
+            5, type == VehicleType.Police ? Palette.PoliceNavy : colour);
+        Rect(mesh, o + s.RoofRear + 6, -2.5f, o + s.RoofFront - 5, 2.5f, light);
+        foreach (float side in new[] { -1f, 1f })
+            Rect(mesh, o + s.RoofRear + 2, side < 0 ? -half + 4 : half - 7,
+                o + s.RoofFront - 2, side < 0 ? -half + 7 : half - 4,
+                Palette.GlassBack);
+
+        foreach (float side in new[] { -1f, 1f })
+        {
+            float y0 = side < 0 ? -s.FootprintHalfWidth : half - 1;
+            float y1 = side < 0 ? -half + 1 : s.FootprintHalfWidth;
+            Rounded(mesh, o + s.CabinFront - 4, y0, o + s.CabinFront + 4, y1,
+                2.5f, darker);
+        }
+
+        Rect(mesh, front - 3, -s.NoseHalfWidth, front, s.NoseHalfWidth, darker);
+        foreach (float side in new[] { -1f, 1f })
+        {
+            float y0 = side < 0 ? -half + 3 : half - 10;
+            float y1 = side < 0 ? -half + 10 : half - 3;
+            Rounded(mesh, front - 8, y0, front - 1, y1, 3, Palette.Headlight);
+            Rect(mesh, front - 9, y0 + 1, front - 7, y1 - 1, Palette.CarOutline);
+        }
+        Rect(mesh, rear, -s.RearHalfWidth + 2, rear + 3, s.RearHalfWidth - 2,
+            Palette.TailLight);
+        Rect(mesh, rear + 3, -s.RearHalfWidth + 5, rear + 5,
+            s.RearHalfWidth - 5, darker);
+
+        if (type != VehicleType.Van)
+        foreach (float side in new[] { -1f, 1f })
+        {
+            Line(mesh, o + 2, side * (half - 3), o + 2, side * (half - 8),
+                1.8f, darker);
+            Line(mesh, o - 15, side * (half - 3), o - 15, side * (half - 8),
+                1.8f, darker);
+        }
+
+        AddTypeOverlay(mesh, type, s, o, colour, dark, darker, light);
         return mesh;
     }
 
-    /// <summary>Tapered top-down body silhouette, optionally grown for outline.</summary>
-    private static void AddBodyPolygon(ShapeBatch mesh, float grow, Color4 colour)
+    private static void AddTypeOverlay(ShapeBatch mesh, VehicleType type, Spec s,
+        float o, Color4 colour, Color4 dark, Color4 darker, Color4 light)
     {
-        float rear = -0.50f - grow;
-        float nose = 0.50f + grow;
-        float rearHalf = 0.252f + grow;
-        float midHalf = 0.294f + grow;
-        float noseHalf = 0.185f + grow;
+        float half = s.BodyHalfWidth;
+        switch (type)
+        {
+            case VehicleType.Suv:
+                foreach (float side in new[] { -1f, 1f })
+                    Line(mesh, o - 20, side * 15, o + 8, side * 15, 2.4f, darker);
+                Rect(mesh, o - 29, -half + 3, o - 25, half - 3, dark);
+                break;
+            case VehicleType.Hatchback:
+                Rect(mesh, o - 29, -half + 5, o - 23, half - 5, Palette.GlassBack);
+                Line(mesh, o - 22, -half + 4, o - 22, half - 4, 2f, darker);
+                break;
+            case VehicleType.Taxi:
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float y0 = side < 0 ? -half + 1 : half - 5;
+                    for (int i = 0; i < 11; i++)
+                        Rect(mesh, o - 24 + i * 4, y0, o - 20 + i * 4, y0 + 4,
+                            i % 2 == 0 ? Palette.CarOutline : Palette.TaxiCream);
+                }
+                Rounded(mesh, o - 7, -8, o + 7, 8, 3, Palette.CarOutline);
+                Rounded(mesh, o - 5, -6, o + 5, 6, 2, Palette.TaxiCream);
+                break;
+            case VehicleType.Police:
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float y0 = side < 0 ? -half + 1 : half - 8;
+                    Rect(mesh, o - 18, y0, o + 10, y0 + 7, Palette.PoliceNavy);
+                }
+                Rounded(mesh, o - 6, -15, o + 6, 15, 3, Palette.CarOutline);
+                Rect(mesh, o - 4, -13, o + 4, -1, Palette.TailLight);
+                Rect(mesh, o - 4, 1, o + 4, 13, Palette.PoliceBlue);
+                break;
+            case VehicleType.Van:
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float y0 = side < 0 ? -half + 1 : half - 5;
+                    Rect(mesh, o - 30, y0, o + 10, y0 + 4, Palette.VanAccent);
+                }
+                break;
+        }
+    }
+
+    private static void AddBodyPolygon(ShapeBatch mesh, Spec s, float o,
+        float grow, Color4 colour)
+    {
+        float front = 35f - grow;
+        float rear = front - s.PaintedLength + grow * 2f;
+        float mid = s.BodyHalfWidth - grow;
+        float nose = s.NoseHalfWidth - grow;
+        float rearHalf = s.RearHalfWidth - grow;
         var points = new[]
         {
             new Vector2(rear, -rearHalf),
-            new Vector2(-0.34f, -midHalf),
-            new Vector2(0.30f, -midHalf),
-            new Vector2(nose, -noseHalf),
-            new Vector2(nose, noseHalf),
-            new Vector2(0.30f, midHalf),
-            new Vector2(-0.34f, midHalf),
+            new Vector2(o - s.PaintedLength * 0.28f, -mid),
+            new Vector2(o + s.PaintedLength * 0.28f, -mid),
+            new Vector2(front - 7, -mid + 2),
+            new Vector2(front, -nose),
+            new Vector2(front, nose),
+            new Vector2(front - 7, mid - 2),
+            new Vector2(o + s.PaintedLength * 0.28f, mid),
+            new Vector2(o - s.PaintedLength * 0.28f, mid),
             new Vector2(rear, rearHalf)
         };
-        // Triangle fan around the centroid, emitted as plain Triangles.
+        Vector2 centre = new(o, 0);
         for (int i = 0; i < points.Length; i++)
-            mesh.AddTriangle(Vector2.Zero, points[i], points[(i + 1) % points.Length], colour);
-    }
-
-    private static void AddQuad(
-        ShapeBatch mesh, Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color4 colour)
-    {
-        mesh.AddTriangle(a, b, c, colour);
-        mesh.AddTriangle(a, c, d, colour);
+            mesh.AddTriangle(P(centre.X, centre.Y),
+                P(points[i].X, points[i].Y),
+                P(points[(i + 1) % points.Length].X,
+                  points[(i + 1) % points.Length].Y), colour);
     }
 
     private static Color4 Shade(Color4 colour, float factor) => new(
