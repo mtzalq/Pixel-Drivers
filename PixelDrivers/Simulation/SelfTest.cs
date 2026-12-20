@@ -6,8 +6,11 @@ namespace PixelDrivers.Simulation;
 /// <summary>
 /// Headless logic soak tests: dotnet run --project PixelDrivers -- --self-test
 ///
-/// Runs the default one-intersection layout, Wenza's 2x2 layout, and denser
-/// 3x2 and 3x3 layouts. Each layout checks queue gaps, red-light behaviour,
+/// Runs the default one-intersection layout, Wenza's 2x2 layout, denser
+/// 3x2 and 3x3 layouts, and Wenza's 4x2 (8 intersections). Each layout
+/// first checks marking/signal consistency (exactly one arrow, signal
+/// face, stop line, and crosswalk per approach, generated from the road
+/// lists), then queue gaps, red-light behaviour,
 /// yellow dilemma-zone entries, cars stopped inside an intersection box,
 /// geometric car overlap/conflicts, queue formation/discharge, and
 /// spawn/despawn. This verifies scaling for the tested layouts; it does not
@@ -65,6 +68,12 @@ public static class SelfTest
                     new[] { (280f, 420f), (660f, 800f) }),
                 300),
             new Layout(
+                "wenza-4x2",
+                new City(
+                    new[] { (210f, 350f), (530f, 670f), (850f, 990f), (1170f, 1310f) },
+                    new[] { (280f, 420f), (660f, 800f) }),
+                300),
+            new Layout(
                 "dense-3x3",
                 new City(
                     new[] { (300f, 440f), (730f, 870f), (1160f, 1300f) },
@@ -104,6 +113,12 @@ public static class SelfTest
         bool allPassed = dilemmaPassed && viewportPassed;
         foreach (Layout layout in layouts)
         {
+            bool consistent = CheckConsistency(layout, out string consistencyDetail);
+            allPassed &= consistent;
+            Console.WriteLine(
+                $"SELF-TEST {layout.Name} consistency {(consistent ? "PASS" : "FAIL")} " +
+                consistencyDetail);
+
             Result result = RunLayout(layout);
             allPassed &= result.Passed;
             Console.WriteLine(
@@ -126,6 +141,88 @@ public static class SelfTest
 
         Console.WriteLine($"SELF-TEST {(allPassed ? "PASS" : "FAIL")}");
         return allPassed ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Consistency rule (D-35): every approach of every intersection
+    /// must have exactly one generated arrow, signal face, stop line,
+    /// and crosswalk, whatever roads were configured. Also checks the
+    /// arrow/face sit in the correct right-hand lane, the face spans
+    /// only that lane, arrows stay inside the map, rounded corners are
+    /// 4 per intersection, and no building overlaps a road.
+    /// </summary>
+    private static bool CheckConsistency(Layout layout, out string detail)
+    {
+        City city = layout.City;
+        int intersections = city.Intersections.Count;
+        int expected = 4 * intersections;
+        var faces = SignalHeadRenderer.GetFaces(city.Intersections);
+
+        bool countsOk =
+            city.ApproachMarkings.Count == expected &&
+            faces.Count == expected &&
+            city.RoundedCornerCount == expected &&
+            city.CentreLineSegmentCount > 0 &&
+            city.EdgeLineSegmentCount > 0;
+
+        bool uniqueOk =
+            city.ApproachMarkings
+                .Select(m => (m.IntersectionId, m.Direction)).Distinct().Count() == expected &&
+            faces.Select(f => (f.IntersectionId, f.Direction)).Distinct().Count() == expected;
+
+        bool geometryOk = true;
+        foreach (ApproachMarking marking in city.ApproachMarkings)
+        {
+            var face = faces.Single(f =>
+                f.IntersectionId == marking.IntersectionId &&
+                f.Direction == marking.Direction);
+            Intersection intersection = city.Intersections.Single(
+                i => i.Id == marking.IntersectionId);
+
+            // Arrow and face centred in the same right-hand lane.
+            bool laneOk = marking.Direction switch
+            {
+                ApproachDirection.Eastbound =>
+                    Math.Abs(marking.ArrowCentre.Y - (intersection.CenterY + 35f)) < 0.01f &&
+                    Math.Abs(face.Centre.Y - marking.ArrowCentre.Y) < 0.01f,
+                ApproachDirection.Westbound =>
+                    Math.Abs(marking.ArrowCentre.Y - (intersection.CenterY - 35f)) < 0.01f &&
+                    Math.Abs(face.Centre.Y - marking.ArrowCentre.Y) < 0.01f,
+                ApproachDirection.Southbound =>
+                    Math.Abs(marking.ArrowCentre.X - (intersection.CenterX - 35f)) < 0.01f &&
+                    Math.Abs(face.Centre.X - marking.ArrowCentre.X) < 0.01f,
+                _ =>
+                    Math.Abs(marking.ArrowCentre.X - (intersection.CenterX + 35f)) < 0.01f &&
+                    Math.Abs(face.Centre.X - marking.ArrowCentre.X) < 0.01f
+            };
+
+            bool insideMap =
+                marking.ArrowCentre.X >= 0f && marking.ArrowCentre.X <= City.Width &&
+                marking.ArrowCentre.Y >= 0f && marking.ArrowCentre.Y <= City.Height &&
+                marking.ArrowLength >= 20f && marking.ArrowWidth >= 22f;
+
+            // Face spans its 70 px lane only, never the opposing lane.
+            bool spanOk = face.Span <= 70f;
+
+            geometryOk &= laneOk && insideMap && spanOk;
+        }
+
+        bool buildingsOk = city.BuildingRects.All(building =>
+            city.VerticalRoads.All(road =>
+                building.X1 <= road.X0 || building.X0 >= road.X1) &&
+            city.HorizontalRoads.All(road =>
+                building.Y1 <= road.Y0 || building.Y0 >= road.Y1));
+
+        int compact = city.ApproachMarkings.Count(m => m.CompactChevron);
+        detail =
+            $"intersections={intersections} approaches={expected} " +
+            $"arrows={city.ApproachMarkings.Count} signals={faces.Count} " +
+            $"stopLines={city.ApproachMarkings.Count} crosswalks={city.ApproachMarkings.Count} " +
+            $"roundedCorners={city.RoundedCornerCount} compactChevrons={compact} " +
+            $"centreLineSegments={city.CentreLineSegmentCount} " +
+            $"edgeLineSegments={city.EdgeLineSegmentCount} " +
+            $"buildings={city.BuildingRects.Count} buildingsClearOfRoads={buildingsOk}";
+        return countsOk && uniqueOk && geometryOk && buildingsOk;
     }
 
     private static Result RunLayout(Layout layout)

@@ -42,6 +42,54 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/single-intersection-traffic` remains preserved as its snapshot.
 
+## Consistent-road-markings branch awaiting Wenza test
+
+- `feature/consistent-road-markings` is implemented from
+  `feature/signal-association` and is not merged. Wenza's criticism:
+  direction arrows were missing on some approaches (and would not
+  appear for added roads), work felt inconsistent, and the whole-road
+  near-side faces still formed a back-to-back pair in the segment
+  between two intersections that he could not interpret per direction.
+- Audit before the fix (arrows present / expected): 1x1 4/4,
+  2x2 12/16 (all missing were north/south approaches in the segment
+  between the horizontal roads), 3x2 18/24, 3x3 18/36, 4x2 12/32.
+  Root cause: `City.AddApproachArrows` used a fixed 155 px offset and
+  silently omitted arrows on short blocks.
+- Consistency rule (D-35): `City.ApproachMarkings` and
+  `SignalHeadRenderer.GetFaces` generate exactly one arrow, signal
+  face, stop line, and crosswalk per approach (4 per intersection)
+  from the road lists alone. Arrows scale 56->28 px with free block
+  length and become compact 20 px chevrons under ~190 px between
+  intersection edges (minimum tested gap 110 px, 3x3); never omitted.
+  Self-test asserts counts, uniqueness, correct right-hand lane for
+  arrow+face, lane-only signal span, rounded corners = 4 per
+  intersection, and buildings clear of roads, in every layout.
+- Signal faces now span only the controlled lane (64 of 70 px), mast
+  arm from the driver's right sidewalk. Five segment-zoom variants
+  compared (whole-road near pair, lane-half offset, shared
+  mid-segment gantry, far-side lane-half, dual): lane-half offset
+  clearest. In a vertical segment, the southbound face+down-arrow sit
+  in the west lane beside the lower intersection's stop line, and the
+  northbound face+up-arrow sit in the east lane beside the upper
+  intersection's stop line; visor lip faces each approach, chevrons
+  point downstream. Each driver sees exactly one face aligned with
+  their lane/arrow/stop line; the opposing face is in the other half
+  of the road, offset to the other end of the segment.
+- Verified 2026-12-20 on this branch: build 0 warnings/0 errors;
+  self-test PASS including new 4x2 layout. Consistency counts:
+  1x1 arrows/signals/stop/crosswalk 4/4/4/4 (0 compact),
+  2x2 16 each (2 compact), 3x2 24 each (3 compact),
+  4x2 32 each (18 compact), 3x3 36 each (18 compact);
+  buildings clear of roads in all layouts. Logic soaks PASS with
+  0 overlap, 0 red crossings, 0 stopped-in-box, 0 conflicts
+  (yellow committed crossings 46/1/14/12/10). Xvfb screenshots
+  1x1/2x2/3x2/4x2 plus a 2x2 segment zoom visually checked: every
+  approach has an arrow (some momentarily under cars), opposing
+  faces laterally separated, no clutter beyond compact chevrons on
+  the shortest blocks.
+- If Wenza rejects this layer, return to
+  `feature/single-intersection-traffic`, not `main`.
+
 ## Signal-association branch awaiting Wenza test
 
 - `feature/signal-association` is implemented from
@@ -214,11 +262,13 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/signal-association` in Visual Studio: Git >
-Fetch, Git > Manage Branches, check out
-`origin/feature/signal-association` as a new local branch, press F5
-(default one intersection), then optionally reapply his 6- or
-8-intersection `City` layout code in `MainWindow.cs`. His local layout
+Wenza tests `feature/consistent-road-markings` in Visual Studio:
+Git > Fetch, Git > Manage Branches, check out
+`origin/feature/consistent-road-markings` as a new local branch,
+press F5 (default one intersection), then optionally reapply his
+6- or 8-intersection `City` layout code in `MainWindow.cs` and check
+every approach has an arrow and each segment's two faces sit in
+opposite lane halves beside their own stop lines. His local layout
 commit remains on `feature/signal-clarity-scaling` and is not lost.
 Merge only after his approval; if rejected, check out
 `feature/single-intersection-traffic`. Turning routes remain a

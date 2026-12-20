@@ -51,7 +51,8 @@ baseline + configurable intersections + single-intersection traffic = main
 | 2 | `feature/single-intersection-traffic` | Centred lanes, braking, queues, safe spawn/despawn | Tested and accepted by Wenza; merged into `main` |
 | 3 | `feature/signal-clarity-scaling` | Clear approach signals and multi-intersection scaling checks | Wenza retested and rejected the small head + stop-line strip; preserved, not merged; Wenza's local layout commit lives on this branch in his clone |
 | 4 | `feature/signal-wide-yellow` | Wide full-road gantry signals, yellow dilemma-zone behaviour, MUTCD road markings | Wenza found far-side gantries between adjacent intersections ambiguous; preserved, not merged |
-| 5 | `feature/signal-association` | Near-side wide gantries tied to each stop line with directional visor/chevron cues; aspect-preserving letterbox window resizing | Implemented from layer 4; awaiting Wenza test, not merged |
+| 5 | `feature/signal-association` | Near-side wide gantries tied to each stop line with directional visor/chevron cues; aspect-preserving letterbox window resizing | Wenza found whole-road opposing faces in a segment still read back-to-back, and arrows missing on some approaches; preserved, not merged |
+| 6 | `feature/consistent-road-markings` | Lane-half signal faces aligned with lane arrow/stop line; generative per-approach arrows/markings with consistency counts in self-test | Implemented from layer 5; awaiting Wenza test, not merged |
 | Next | `feature/<name>` | One new visible feature layer | Proposal until Wenza approves starting it |
 
 ### Layer rules

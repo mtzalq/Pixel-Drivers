@@ -4,55 +4,54 @@ using PixelDrivers.Graphics;
 namespace PixelDrivers.Scene;
 
 /// <summary>
-/// Draws one wide near-side overhead traffic-signal gantry for every
-/// approach, immediately before that approach's stop line.
+/// Draws one wide near-side overhead traffic-signal face for every
+/// approach, immediately before that approach's stop line, spanning
+/// only the lane it controls (half the two-way road).
 ///
-/// Real-world primary faces are normally far-side overhead (MUTCD
-/// 4D.05), where a driver sees only the face aimed at them. A top-down
-/// viewer instead sees every face and back at once: with adjacent
-/// intersections, far-side gantries sit in the block between two
-/// intersections, close to the next approach's stop line, and Wenza
-/// could not tell which intersection each belonged to. Four variants
-/// were rendered and compared in a 2x2 layout (far-side, near-side,
-/// far-side with directional cues, and dual near+far). Near-side won
-/// for this view: each gantry hugs its own stop line/crosswalk, the
-/// middle of each block stays empty, and no second repeater adds
-/// clutter. Direction is still explicit: a pale visor lip marks the
-/// approach-facing edge and white chevron tabs on the downstream edge
-/// point in the direction of travel, toward the controlled
-/// intersection (compare MUTCD 4D.06 on visors directing indications
-/// specifically to approaching traffic).
+/// Why lane-half, not whole-road (D-35): the previous whole-road
+/// gantry also covered the opposing lane, so in the segment between
+/// two intersections the two opposing faces formed a back-to-back
+/// pair spanning the full road and Wenza could not tell which face
+/// belonged to which direction. Five variants were compared in a
+/// segment zoom (whole-road near pair, lane-half offset pair, single
+/// shared gantry with opposite half faces, far-side lane-half, dual
+/// near+far). Lane-half offset won: each face sits over its own
+/// approach lane, aligned with that lane's arrow and stop line, the
+/// opposing face is laterally separated into the other half of the
+/// road and longitudinally offset beside its own stop line, a pale
+/// visor lip marks the approach-facing edge, and white chevrons on
+/// the downstream edge point in the direction of travel. A shared
+/// mid-segment gantry was clear but detached from both stop lines;
+/// far-side faces land in the next segment; dual faces clutter.
 ///
-/// Wenza's earlier preferences are preserved: the dark backplate spans
-/// almost the full road width, three large lamps sit across it (red
-/// left, yellow centre, green right from the driver's view), and there
-/// is no coloured stop-line strip. The gantry is drawn after the cars
-/// with a small offset shadow, so it reads as overhead infrastructure
-/// rather than a wall painted on the asphalt.
+/// "Wide" is preserved across the controlled lane: the face spans
+/// 64 of the 70 px lane with three large lamps (red left, yellow
+/// centre, green right from the driver's view). A mast arm reaches
+/// from a post on the driver's right sidewalk across that lane only.
+/// No coloured stop-line strip. Drawn after the cars with an offset
+/// shadow so it reads as overhead infrastructure.
 /// </summary>
 public static class SignalHeadRenderer
 {
-    private enum Approach
+    /// <summary>One generated signal face; count is always 4 x intersections.</summary>
+    public sealed record SignalFace(
+        string IntersectionId,
+        ApproachDirection Direction,
+        Vector2 Centre,
+        float Span,
+        float Thickness);
+
+    /// <summary>
+    /// Face placements generated from the intersection list alone, so
+    /// every added intersection automatically gets four faces and the
+    /// self-test can count them. Each centre is over its approach
+    /// lane (35 px right of the road centreline), 94 px before the
+    /// intersection edge, just upstream of its stop line.
+    /// </summary>
+    public static List<SignalFace> GetFaces(IReadOnlyList<Intersection> intersections)
     {
-        Eastbound,
-        Westbound,
-        Southbound,
-        Northbound
-    }
-
-    public static void Build(ShapeBatch batch, IReadOnlyList<Intersection> intersections)
-    {
-        batch.Clear();
-
-        // Keep the full road-width span in every layout; only the depth
-        // and lamp size shrink slightly when intersections are dense.
-        float scale = intersections.Count switch
-        {
-            <= 1 => 1.00f,
-            <= 4 => 0.94f,
-            _ => 0.88f
-        };
-
+        float scale = ScaleFor(intersections.Count);
+        var faces = new List<SignalFace>();
         foreach (Intersection intersection in intersections)
         {
             float xa = intersection.VerticalRoad.X0;
@@ -61,29 +60,48 @@ public static class SignalHeadRenderer
             float yb = intersection.HorizontalRoad.Y1;
             float cx = intersection.CenterX;
             float cy = intersection.CenterY;
-            SignalClock signals = intersection.Signals;
 
-            int eastWest = State(signals.EastWestGreen, signals.EastWestYellow);
-            int northSouth = State(signals.NorthSouthGreen, signals.NorthSouthYellow);
+            faces.Add(new SignalFace(intersection.Id, ApproachDirection.Eastbound,
+                new Vector2(xa - 94f, cy + 35f), Span, Thickness * scale));
+            faces.Add(new SignalFace(intersection.Id, ApproachDirection.Westbound,
+                new Vector2(xb + 94f, cy - 35f), Span, Thickness * scale));
+            faces.Add(new SignalFace(intersection.Id, ApproachDirection.Southbound,
+                new Vector2(cx - 35f, ya - 94f), Span, Thickness * scale));
+            faces.Add(new SignalFace(intersection.Id, ApproachDirection.Northbound,
+                new Vector2(cx + 35f, yb + 94f), Span, Thickness * scale));
+        }
+        return faces;
+    }
 
-            // Stop lines sit 74-82 px before each intersection edge and
-            // crosswalks span 22-68 px before it. Each gantry centre is
-            // 94 px before the edge: just upstream of its own stop line,
-            // so in a block between two intersections the two opposing
-            // gantries stay beside their own crosswalks instead of
-            // meeting in the middle of the block.
-            AddApproach(
-                batch, Approach.Eastbound, eastWest, scale,
-                headCentre: new Vector2(xa - 94f, cy));
-            AddApproach(
-                batch, Approach.Westbound, eastWest, scale,
-                headCentre: new Vector2(xb + 94f, cy));
-            AddApproach(
-                batch, Approach.Southbound, northSouth, scale,
-                headCentre: new Vector2(cx, ya - 94f));
-            AddApproach(
-                batch, Approach.Northbound, northSouth, scale,
-                headCentre: new Vector2(cx, yb + 94f));
+    // Face spans its 70 px approach lane, never the opposing lane.
+    private const float Span = 64f;
+    private const float Thickness = 30f;
+
+    private static float ScaleFor(int intersectionCount) => intersectionCount switch
+    {
+        <= 1 => 1.00f,
+        <= 4 => 0.94f,
+        _ => 0.88f
+    };
+
+    public static void Build(ShapeBatch batch, IReadOnlyList<Intersection> intersections)
+    {
+        batch.Clear();
+        float scale = ScaleFor(intersections.Count);
+
+        foreach (Intersection intersection in intersections)
+        {
+            int eastWest = State(
+                intersection.Signals.EastWestGreen, intersection.Signals.EastWestYellow);
+            int northSouth = State(
+                intersection.Signals.NorthSouthGreen, intersection.Signals.NorthSouthYellow);
+
+            foreach (SignalFace face in GetFaces(new[] { intersection }))
+            {
+                int state = face.Direction is ApproachDirection.Eastbound
+                    or ApproachDirection.Westbound ? eastWest : northSouth;
+                AddApproach(batch, face, state, scale);
+            }
         }
     }
 
@@ -91,18 +109,18 @@ public static class SignalHeadRenderer
 
     private static void AddApproach(
         ShapeBatch batch,
-        Approach approach,
+        SignalFace face,
         int state,
-        float scale,
-        Vector2 headCentre)
+        float scale)
     {
+        ApproachDirection approach = face.Direction;
+        Vector2 headCentre = face.Centre;
         Vector2 direction = approach switch
         {
-            Approach.Eastbound => Vector2.UnitX,
-            Approach.Westbound => -Vector2.UnitX,
-            Approach.Southbound => Vector2.UnitY,
-            Approach.Northbound => -Vector2.UnitY,
-            _ => Vector2.UnitX
+            ApproachDirection.Eastbound => Vector2.UnitX,
+            ApproachDirection.Westbound => -Vector2.UnitX,
+            ApproachDirection.Southbound => Vector2.UnitY,
+            _ => -Vector2.UnitY
         };
 
         // Screen Y grows downward. This is the driver's left-hand side:
@@ -110,26 +128,25 @@ public static class SignalHeadRenderer
         // northbound -> west. The gantry's long axis runs from the
         // driver's right to left, across the whole road.
         Vector2 driverLeft = new(direction.Y, -direction.X);
-        bool horizontalTravel = approach is Approach.Eastbound or Approach.Westbound;
+        bool horizontalTravel = approach is ApproachDirection.Eastbound or ApproachDirection.Westbound;
 
-        float span = City.RoadWidth - 8f;          // nearly the full road width
-        float thickness = 34f * scale;             // depth along travel
+        float span = face.Span;                    // controlled lane only
+        float thickness = face.Thickness;          // depth along travel
         float halfSpan = span * 0.5f;
         float halfThickness = thickness * 0.5f;
 
         Vector2 leftEnd = headCentre + driverLeft * halfSpan;
         Vector2 rightEnd = headCentre - driverLeft * halfSpan;
 
-        // Gantry beam behind the backplate, reaching past both road edges
-        // to a post base on each sidewalk.
+        // Mast arm behind the backplate, from a post on the driver's
+        // right sidewalk across the controlled lane only. It must not
+        // reach into the opposing lane: that whole-road span is what
+        // made opposing faces read as one back-to-back pair.
         Vector2 beamOffset = direction * (halfThickness + 5f * scale);
-        Vector2 leftPost = leftEnd + driverLeft * 16f + beamOffset;
-        Vector2 rightPost = rightEnd - driverLeft * 16f + beamOffset;
-        batch.AddLine(leftPost, rightPost, 8f * scale, Palette.Housing);
-        batch.AddCircle(leftPost, 9f * scale, 16, Palette.Housing);
-        batch.AddCircle(rightPost, 9f * scale, 16, Palette.Housing);
-        batch.AddCircle(leftPost, 4f * scale, 12, Palette.Curb);
-        batch.AddCircle(rightPost, 4f * scale, 12, Palette.Curb);
+        Vector2 post = rightEnd - driverLeft * 30f + beamOffset;
+        batch.AddLine(post, leftEnd + beamOffset, 8f * scale, Palette.Housing);
+        batch.AddCircle(post, 9f * scale, 16, Palette.Housing);
+        batch.AddCircle(post, 4f * scale, 12, Palette.Curb);
 
         // Offset shadow, then the wide dark backplate itself.
         Vector2 shadowCentre = headCentre + new Vector2(5f, 7f);
@@ -146,7 +163,7 @@ public static class SignalHeadRenderer
             visorCentre + driverLeft * halfSpan,
             visorCentre - driverLeft * halfSpan,
             5f * scale, Palette.Line);
-        foreach (float across in new[] { -52f, 52f })
+        foreach (float across in new[] { -20f, 20f })
         {
             Vector2 tabBase = headCentre + direction * halfThickness + driverLeft * across;
             batch.AddTriangle(
@@ -159,8 +176,8 @@ public static class SignalHeadRenderer
         Color4 red = state == 0 ? Palette.Red : Palette.LightOff;
         Color4 yellow = state == 1 ? Palette.Yellow : Palette.LightOff;
         Color4 green = state == 2 ? Palette.Green : Palette.LightOff;
-        float lampRadius = 12.5f * scale;
-        float lampOffset = 42f;
+        float lampRadius = 10f * scale;
+        float lampOffset = 21f;
 
         // Pale halo behind the active lamp so the state reads at a glance
         // even in the dense layouts.
