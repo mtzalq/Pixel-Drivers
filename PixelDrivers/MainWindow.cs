@@ -5,6 +5,7 @@ using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using PixelDrivers.Graphics;
 using PixelDrivers.Scene;
+using PixelDrivers.Simulation;
 
 namespace PixelDrivers;
 
@@ -13,8 +14,7 @@ public sealed class MainWindow : GameWindow
     private Shader _shader = null!;
     private Renderer _renderer = null!;
     private City _city = null!;
-    private readonly SignalClock _signals = new();
-    private readonly List<Car> _cars = new();
+    private TrafficSimulation _simulation = null!;
     private readonly List<ShapeBatch> _carMeshes = new();
     private ShapeBatch _signalBatch = null!;
 
@@ -38,7 +38,14 @@ public sealed class MainWindow : GameWindow
             Path.Combine(shaderFolder, "basic.frag"));
         _renderer = new Renderer(_shader);
 
-        _city = new City();
+        // Change these road lists to add/remove roads and their intersections.
+        // This is the configurable layout preserved from
+        // feature/configurable-intersections; default is one intersection.
+        _city = new City(
+            new[] { (730f, 870f) }, // vertical roads
+            new[] { (430f, 570f) }  // horizontal roads
+        );
+        _simulation = new TrafficSimulation(_city);
         _signalBatch = new ShapeBatch();
 
         // The world is drawn in its own pixel coordinates, so the projection is
@@ -51,54 +58,11 @@ public sealed class MainWindow : GameWindow
     private void BuildCars()
     {
         // One mesh per colour, reused by every car of that colour.
+        // Car placement and movement now belong to TrafficSimulation.
         foreach (var colour in Palette.Cars)
         {
             _carMeshes.Add(Car.BuildMesh(colour));
         }
-
-        // East-bound lane of the top road, then west-bound, and so on.
-        AddHorizontal(190f, 315f, +1, 95f, 0);
-        AddHorizontal(320f, 315f, +1, 70f, 1);
-        AddHorizontal(700f, 385f, -1, 110f, 2);
-        AddHorizontal(880f, 385f, -1, 85f, 3);
-        AddHorizontal(1310f, 315f, +1, 100f, 4);
-        AddHorizontal(236f, 765f, +1, 90f, 5);
-        AddHorizontal(760f, 695f, -1, 105f, 0);
-        AddHorizontal(930f, 695f, -1, 75f, 6);
-        AddHorizontal(1400f, 765f, +1, 120f, 1);
-
-        AddVertical(455f, 150f, +1, 90f, 3);
-        AddVertical(525f, 610f, -1, 105f, 4);
-        AddVertical(525f, 890f, -1, 80f, 2);
-        AddVertical(1075f, 120f, +1, 115f, 5);
-        AddVertical(1145f, 500f, -1, 95f, 1);
-        AddVertical(1075f, 900f, +1, 70f, 6);
-    }
-
-    private void AddHorizontal(float x, float y, int direction, float speed, int colourIndex)
-    {
-        _cars.Add(new Car
-        {
-            X = x,
-            Y = y,
-            Direction = direction,
-            Horizontal = true,
-            Speed = speed,
-            Colour = Palette.Cars[colourIndex]
-        });
-    }
-
-    private void AddVertical(float x, float y, int direction, float speed, int colourIndex)
-    {
-        _cars.Add(new Car
-        {
-            X = x,
-            Y = y,
-            Direction = direction,
-            Horizontal = false,
-            Speed = speed,
-            Colour = Palette.Cars[colourIndex]
-        });
     }
 
     protected override void OnUpdateFrame(FrameEventArgs args)
@@ -110,61 +74,7 @@ public sealed class MainWindow : GameWindow
             Close();
         }
 
-        float deltaTime = (float)args.Time;
-        _signals.Update(deltaTime);
-
-        foreach (var car in _cars)
-        {
-            car.Update(deltaTime, _signals);
-        }
-
-        KeepCarsApart();
-    }
-
-    /// <summary>
-    /// Stops a faster car from driving through a slower one in the same lane.
-    /// Cars are grouped by lane and direction, then pushed back from the car in front.
-    /// </summary>
-    private void KeepCarsApart()
-    {
-        const float minimumGap = 64f;
-
-        var lanes = new Dictionary<(bool Horizontal, float Lane, int Direction), List<Car>>();
-
-        foreach (var car in _cars)
-        {
-            var key = (car.Horizontal, car.Horizontal ? car.Y : car.X, car.Direction);
-            if (!lanes.TryGetValue(key, out var list))
-            {
-                list = new List<Car>();
-                lanes[key] = list;
-            }
-            list.Add(car);
-        }
-
-        foreach (var (key, list) in lanes)
-        {
-            if (list.Count < 2) continue;
-
-            list.Sort((a, b) => key.Direction > 0
-                ? Position(a).CompareTo(Position(b))
-                : Position(b).CompareTo(Position(a)));
-
-            for (int i = 1; i < list.Count; i++)
-            {
-                Car leader = list[i - 1];
-                Car follower = list[i];
-                float limit = Position(leader) - minimumGap;
-
-                if (Position(follower) > limit)
-                {
-                    if (key.Horizontal) follower.X = limit;
-                    else follower.Y = limit;
-                }
-            }
-        }
-
-        float Position(Car car) => car.Horizontal ? car.X : car.Y;
+        _simulation.Update((float)args.Time);
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
@@ -181,7 +91,7 @@ public sealed class MainWindow : GameWindow
         _renderer.Draw(_signalBatch, Matrix4.Identity, _view, _projection);
 
         // Cars: one shared mesh, one model matrix each.
-        foreach (var car in _cars)
+        foreach (var car in _simulation.Cars)
         {
             ShapeBatch mesh = _carMeshes[ColourIndex(car.Colour)];
             _renderer.Draw(mesh, car.Model, _view, _projection);
@@ -203,19 +113,20 @@ public sealed class MainWindow : GameWindow
     {
         _signalBatch.Clear();
 
-        foreach (var (xa, xb) in City.VerticalRoads)
+        foreach (Intersection intersection in _simulation.Intersections)
         {
-            foreach (var (ya, yb) in City.HorizontalRoads)
-            {
-                float cx = (xa + xb) * 0.5f;
-                float cy = (ya + yb) * 0.5f;
+            var (xa, xb) = intersection.VerticalRoad;
+            var (ya, yb) = intersection.HorizontalRoad;
+            SignalClock signals = intersection.Signals;
 
-                int eastWest = _signals.EastWestGreen ? 2 : (_signals.EastWestYellow ? 1 : 0);
-                int northSouth = _signals.NorthSouthGreen ? 2 : (_signals.NorthSouthYellow ? 1 : 0);
+            int eastWest = signals.EastWestGreen ? 2 : (signals.EastWestYellow ? 1 : 0);
+            int northSouth = signals.NorthSouthGreen ? 2 : (signals.NorthSouthYellow ? 1 : 0);
 
-                AddSignalHead(xa - 42f, cy, eastWest);
-                AddSignalHead(cx, ya - 42f, northSouth);
-            }
+            // One clear head beside each approach lane.
+            AddSignalHead(xa - 80f, yb + 34f, eastWest);   // eastbound approach
+            AddSignalHead(xb + 80f, ya - 34f, eastWest);   // westbound approach
+            AddSignalHead(xa - 34f, ya - 80f, northSouth); // southbound approach
+            AddSignalHead(xb + 34f, yb + 80f, northSouth); // northbound approach
         }
     }
 

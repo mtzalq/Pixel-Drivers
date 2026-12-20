@@ -1,105 +1,47 @@
 using OpenTK.Mathematics;
 using PixelDrivers.Graphics;
+using PixelDrivers.Simulation;
 
 namespace PixelDrivers.Scene;
 
 /// <summary>
-/// One car. Its position, heading and size become a single model matrix,
-/// and the vertex shader does the transforming.
+/// One car following a fixed route. Its route position and tangent become
+/// a single model matrix, and the vertex shader does the transforming.
 /// </summary>
 public sealed class Car
 {
-    public float X;
-    public float Y;
-    public float Speed;
-    public bool Horizontal;
-    public int Direction; // +1 or -1 along its road
-    public float Length = 58f;
-    public Color4 Colour = Palette.Cars[0];
+    public const float Length = 58f;
+    public const float Width = 32f;
 
-    public float Angle => Horizontal
-        ? (Direction > 0 ? 0f : MathF.PI)
-        : (Direction > 0 ? MathF.PI / 2f : -MathF.PI / 2f);
+    public Car(Route route, float distance, float cruiseSpeed, Color4 colour, float? initialSpeed = null)
+    {
+        Route = route;
+        Distance = distance;
+        CruiseSpeed = cruiseSpeed;
+        Speed = initialSpeed ?? cruiseSpeed * 0.75f;
+        Colour = colour;
+    }
+
+    public Route Route { get; }
+
+    /// <summary>Distance travelled along the route, measured at the car centre.</summary>
+    public float Distance { get; set; }
+
+    /// <summary>Preferred free-flow speed for this car, in pixels per second.</summary>
+    public float CruiseSpeed { get; }
+
+    /// <summary>Current speed, changed by acceleration and braking.</summary>
+    public float Speed { get; set; }
+
+    public Color4 Colour { get; }
+
+    public Vector2 Position => Route.PointAt(Distance);
+    public float Angle => Route.TangentAngleAt(Distance);
 
     public Matrix4 Model =>
         Matrix4.CreateScale(Length) *
         Matrix4.CreateRotationZ(Angle) *
-        Matrix4.CreateTranslation(X, Y, 0f);
-
-    public void Update(float deltaTime, SignalClock signals)
-    {
-        float stopLine = FindStopLine(signals);
-
-        if (Horizontal)
-        {
-            float next = X + Direction * Speed * deltaTime;
-            if (!float.IsNaN(stopLine))
-            {
-                next = Direction > 0 ? MathF.Min(next, stopLine) : MathF.Max(next, stopLine);
-            }
-
-            if (next > City.Width + 60f) next = -60f;
-            if (next < -60f) next = City.Width + 60f;
-            X = next;
-        }
-        else
-        {
-            float next = Y + Direction * Speed * deltaTime;
-            if (!float.IsNaN(stopLine))
-            {
-                next = Direction > 0 ? MathF.Min(next, stopLine) : MathF.Max(next, stopLine);
-            }
-
-            if (next > City.Height + 60f) next = -60f;
-            if (next < -60f) next = City.Height + 60f;
-            Y = next;
-        }
-    }
-
-    /// <summary>
-    /// The position this car must stop at before the next red light, or NaN if the way is clear.
-    /// </summary>
-    private float FindStopLine(SignalClock signals)
-    {
-        bool go = Horizontal ? signals.EastWestGo : signals.NorthSouthGo;
-        if (go)
-        {
-            return float.NaN;
-        }
-
-        const float lookAhead = 260f;
-        const float gap = 101f;
-        float best = float.NaN;
-
-        if (Horizontal)
-        {
-            foreach (var (x0, x1) in City.VerticalRoads)
-            {
-                float line = Direction > 0 ? x0 - gap : x1 + gap;
-                bool ahead = Direction > 0
-                    ? line > X && line - X < lookAhead
-                    : line < X && X - line < lookAhead;
-
-                if (!ahead) continue;
-                if (float.IsNaN(best) || (Direction > 0 ? line < best : line > best)) best = line;
-            }
-        }
-        else
-        {
-            foreach (var (y0, y1) in City.HorizontalRoads)
-            {
-                float line = Direction > 0 ? y0 - gap : y1 + gap;
-                bool ahead = Direction > 0
-                    ? line > Y && line - Y < lookAhead
-                    : line < Y && Y - line < lookAhead;
-
-                if (!ahead) continue;
-                if (float.IsNaN(best) || (Direction > 0 ? line < best : line > best)) best = line;
-            }
-        }
-
-        return best;
-    }
+        Matrix4.CreateTranslation(Position.X, Position.Y, 0f);
 
     /// <summary>The car shape in local space: one unit long, pointing along +X.</summary>
     public static ShapeBatch BuildMesh(Color4 colour)

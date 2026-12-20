@@ -15,9 +15,13 @@ Pixel-Drivers/
    │  ├─ Shader.cs
    │  └─ ShapeBatch.cs
    ├─ Simulation/
-   │  └─ Simulation.cs        [approved, not implemented yet]
+   │  ├─ Route.cs
+   │  ├─ TrafficNetwork.cs
+   │  ├─ TrafficSimulation.cs
+   │  └─ SelfTest.cs
    ├─ Scene/
    │  ├─ City.cs
+   │  ├─ Intersection.cs
    │  ├─ Car.cs
    │  ├─ SignalClock.cs
    │  ├─ Palette.cs
@@ -36,8 +40,12 @@ Pixel-Drivers/
 - `Graphics/Renderer.cs`: VAO/VBO and OpenGL draw calls.
 - `Graphics/Shader.cs`: shader loading/compilation and uniforms.
 - `Graphics/ShapeBatch.cs`: hand-written shape vertex generation.
-- `Simulation/Simulation.cs`: pause, speed, rush hour, spawning, statistics, and simulation state.
-- `Scene/*`: city elements and their behavior.
+- `Scene/City.cs`: configurable road lists; generates blocks/buildings and one `Intersection` per horizontal/vertical road pair.
+- `Scene/Intersection.cs`: one crossing and its independent `SignalClock`.
+- `Simulation/TrafficNetwork.cs`: builds right-hand straight routes from the configured city; each route carries one stop point per intersection passed.
+- `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping, same-lane queueing, safe spawning/despawning, and signal-clock updates.
+- `Simulation/SelfTest.cs`: headless ten-minute logic soak test.
+- `Scene/Car.cs`: route distance/speed state and model matrix; mesh drawing only.
 - `Shaders/basic.vert`: `Projection × View × Model` transformation.
 - `Shaders/basic.frag`: fragment color from vertex color.
 
@@ -45,4 +53,4 @@ Pixel-Drivers/
 
 Input → simulation update with `deltaTime` → build shape batches → send matrices → draw each batch with its primitive type.
 
-`Scene` knows traffic behavior, `Graphics` knows how to draw, and `MainWindow` coordinates them. Do not add an engine or ECS layer.
+`City`/`Intersection` define the scalable layout, `Simulation` owns traffic behavior, `Graphics` knows how to draw, and `MainWindow` coordinates them. Adding a road is configuration plus network construction, not a rewrite of car logic. Do not add an engine or ECS layer.
