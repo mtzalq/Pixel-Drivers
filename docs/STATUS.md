@@ -7,7 +7,7 @@ Last updated: 2026-12-20
 - OpenTK window and OpenGL 3.3 core rendering.
 - Vertex and fragment shaders with model/view/projection matrices.
 - Configurable city road lists preserved from
-  `feature/configurable-intersections`; the default map has one horizontal
+  `feature/01-configurable-intersections`; the default map has one horizontal
   road, one vertical road, and one intersection.
 - `Scene/Intersection.cs` models each crossing explicitly. City generates
   intersections from configured road pairs, and every intersection owns an
@@ -40,12 +40,12 @@ Last updated: 2026-12-20
   showed one intersection, centred right-hand lanes, four signal heads,
   and visible queues without overlap. Wenza then visually tested and
   accepted this layer; it is merged into `main`, while
-  `feature/single-intersection-traffic` remains preserved as its snapshot.
+  `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
 ## Consistent-road-markings branch awaiting Wenza test
 
-- `feature/consistent-road-markings` is implemented from
-  `feature/signal-association` and is not merged. Wenza's criticism:
+- `feature/06-consistent-road-markings` is implemented from
+  `feature/05-signal-association` and is not merged. Wenza's criticism:
   direction arrows were missing on some approaches (and would not
   appear for added roads), work felt inconsistent, and the whole-road
   near-side faces still formed a back-to-back pair in the segment
@@ -88,12 +88,12 @@ Last updated: 2026-12-20
   faces laterally separated, no clutter beyond compact chevrons on
   the shortest blocks.
 - If Wenza rejects this layer, return to
-  `feature/single-intersection-traffic`, not `main`.
+  `feature/02-single-intersection-traffic`, not `main`.
 
 ## Signal-association branch awaiting Wenza test
 
-- `feature/signal-association` is implemented from
-  `feature/signal-wide-yellow` and is not merged. Wenza tested the
+- `feature/05-signal-association` is implemented from
+  `feature/04-signal-wide-yellow` and is not merged. Wenza tested the
   wide far-side gantries in a 2x2 layout and found the signals in the
   road segment between two intersections ambiguous: he could not tell
   which signal belonged to which intersection/approach.
@@ -156,12 +156,12 @@ Last updated: 2026-12-20
   overlap, 0 red crossings, 0 stopped-in-box, 0 conflicts (yellow
   committed crossings 46/1/14/10). Xvfb screenshots for 1x1, 2x2,
   and 3x2 visually checked.
-- `feature/signal-wide-yellow` was implemented from
-  `feature/signal-clarity-scaling` and is not merged. A new branch was
+- `feature/04-signal-wide-yellow` was implemented from
+  `feature/03-signal-clarity-scaling` and is not merged. A new branch was
   used because Wenza made a local commit with his layout experiment on
-  `feature/signal-clarity-scaling`; that commit stays untouched on the
+  `feature/03-signal-clarity-scaling`; that commit stays untouched on the
   older branch in his clone. If he rejects this layer, return to
-  `feature/single-intersection-traffic` (the last accepted step), not
+  `feature/02-single-intersection-traffic` (the last accepted step), not
   `main`.
 - Wenza retested the far-side capsule design and rejected the coloured
   stop-line strip/bar and the small head. Signals are now wide far-side
@@ -231,7 +231,7 @@ Last updated: 2026-12-20
   two-horizontal/two-vertical city; Wenza tested and rejected it because
   cars appeared to run on lane lines, did not stop properly, and
   overlapped. It was not merged and must not be pushed as this step.
-- This branch instead builds on `feature/configurable-intersections`
+- This branch instead builds on `feature/01-configurable-intersections`
   (4176ae7), preserving that branch as a snapshot.
 
 ## Missing or incomplete
@@ -262,16 +262,16 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/consistent-road-markings` in Visual Studio:
+Wenza tests `feature/06-consistent-road-markings` in Visual Studio:
 Git > Fetch, Git > Manage Branches, check out
-`origin/feature/consistent-road-markings` as a new local branch,
+`origin/feature/06-consistent-road-markings` as a new local branch,
 press F5 (default one intersection), then optionally reapply his
 6- or 8-intersection `City` layout code in `MainWindow.cs` and check
 every approach has an arrow and each segment's two faces sit in
 opposite lane halves beside their own stop lines. His local layout
-commit remains on `feature/signal-clarity-scaling` and is not lost.
+commit remains on `feature/03-signal-clarity-scaling` and is not lost.
 Merge only after his approval; if rejected, check out
-`feature/single-intersection-traffic`. Turning routes remain a
+`feature/02-single-intersection-traffic`. Turning routes remain a
 proposal and must not start before that approval.
 
 ## Handoff checklist
