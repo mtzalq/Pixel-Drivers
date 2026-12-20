@@ -36,8 +36,9 @@ Last updated: 2026-12-20
   violations, 0 red crossings, 0 conflict violations, queues discharged,
   366 spawned and 366 despawned). Xvfb screenshots at about 3s and 12s
   showed one intersection, centred right-hand lanes, four signal heads,
-  and visible queues without overlap. Wenza's Visual Studio test is still
-  the acceptance test.
+  and visible queues without overlap. Wenza then visually tested and
+  accepted this layer; it is merged into `main`, while
+  `feature/single-intersection-traffic` remains preserved as its snapshot.
 
 ## Rejected attempt
 
@@ -68,14 +69,16 @@ Last updated: 2026-12-20
 - Default layout is one intersection; future layouts are formed by
   adding/removing road segments in the city configuration.
 - Every intersection has its own independent signal clock.
-- Implement one visible, testable feature at a time; Wenza tests each
-  feature before the next. Keep snapshots reversible and do not merge to
-  `main` before Wenza's test.
+- Implement one visible, testable feature layer at a time on its own
+  branch; Wenza tests each layer before it merges into runnable `main`.
+  Keep accepted layer branches as snapshots. Dependent layers branch from
+  prior layers; selected layers are combined only on an integration branch
+  with compatibility tests. See `docs/WORKFLOW.md`.
 
 ## Next step
 
-Wenza tests `feature/single-intersection-traffic` from Visual Studio.
-Only after that: turning routes.
+Turning routes are only a proposal. Do not start them until Wenza approves
+that exact next layer.
 
 ## Handoff checklist
 

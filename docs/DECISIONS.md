@@ -28,3 +28,5 @@ Anything not listed here is a proposal, not a decision.
 | D-22 | Revised traffic work is pushed as a separate branch/snapshot for Wenza to fetch and test in Visual Studio; `main`, the original baseline, and `feature/configurable-intersections` remain preserved, with no merge to `main` before Wenza tests and approves |
 | D-23 | Record every new decision in the appropriate existing project file; create and index a new Markdown file only when no existing file fits |
 | D-24 | Signal timing includes an all-red clearance interval after yellow for each axis |
+| D-25 | Wenza visually tested and accepted `feature/single-intersection-traffic`; it is adopted into `main` while its layer branch remains preserved |
+| D-26 | Use a layered, composable branch workflow: preserve `baseline/original`; develop and test each feature layer on its own branch; merge accepted layers into the complete runnable `main`; branch dependent layers from prior layers; keep layer branches as snapshots; combine selected layers only on an integration branch with compatibility tests |

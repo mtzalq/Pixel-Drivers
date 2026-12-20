@@ -28,20 +28,70 @@ Agree task and files → implement on branch → build and test locally → comm
 
 Passwords, access keys, registration codes, `bin/`, `obj/`, `.vs/`, temporary files, or another member's work under your name.
 
-## Snapshot branches and Visual Studio testing
+## Layered, composable branches
 
-- Preserve snapshot branches such as `baseline/original` and
-  `feature/configurable-intersections`; do not overwrite them with later work.
-- Push each testable step on its own `feature/...` branch. A branch head and
-  each commit on it are restorable snapshots; merging to `main` waits for
-  Wenza's test and approval.
-- In Visual Studio, open the original cloned solution, use **Git > Fetch**
-  (or Pull on the current branch), then use the branch dropdown in the
-  bottom/status bar or **Git > Manage Branches** to check out the remote
-  feature branch, and press **F5**.
-- To return, check out `main` or `baseline/original` from the same branch
-  menu. Do not extract a ZIP over the original clone.
-- Record confirmed decisions in `DECISIONS.md`, current state and test
-  evidence in `STATUS.md`, architecture changes in `ARCHITECTURE.md`, and
-  branch/snapshot procedure here. Create a new Markdown file only when no
-  existing file fits, and index it in `docs/README.md`.
+The project is built as preserved layers. `main` is always the complete,
+runnable application containing every accepted layer; layer branches remain
+available as snapshots after they merge.
+
+```text
+baseline/original
+  -> feature/configurable-intersections
+       -> feature/single-intersection-traffic
+            -> feature/<next-dependent-layer>
+
+Accepted layers also merge into main:
+baseline + configurable intersections + single-intersection traffic = main
+```
+
+| Layer | Branch | Purpose | State |
+|---|---|---|---|
+| 0 | `baseline/original` | Original foundation | Preserved; never overwrite |
+| 1 | `feature/configurable-intersections` | Configurable roads and explicit intersections | Preserved snapshot; included in `main` |
+| 2 | `feature/single-intersection-traffic` | Centred lanes, braking, queues, safe spawn/despawn | Tested and accepted by Wenza; merged into `main` |
+| Next | `feature/<name>` | One new visible feature layer | Proposal until Wenza approves starting it |
+
+### Layer rules
+
+- Name feature layers `feature/<short-name>`, documentation-only work
+  `docs/<short-name>`, fixes `fix/<short-name>`, and compatibility trials
+  `integration/<combination>`.
+- Start a dependent layer from the latest accepted layer it needs. For
+  example, turning branches from the single-intersection traffic layer (or
+  from updated `main`, which contains it), not from the old baseline.
+- Develop one layer on its own branch, build and test it, push it, and let
+  Wenza test it in Visual Studio. If accepted, merge it into `main` through
+  a pull request, preferably with a merge commit so layer ancestry remains
+  visible. If rejected, do not merge it; keep or later archive the branch
+  without contaminating `main`.
+- Do not delete accepted layer branches during the project. Their heads and
+  commits are snapshots for comparison, rollback, and composition.
+- Update `DECISIONS.md` for every agreement, `STATUS.md` for state and test
+  evidence, `ARCHITECTURE.md` for structural changes, and this file for
+  workflow changes. Create a new Markdown file only when no existing file
+  fits, and index it in `docs/README.md`.
+
+### Combining selected layers
+
+To test a different composition, create an `integration/<combination>`
+branch from `baseline/original` or from the earliest layer in the intended
+stack, then merge the selected layer branches into it one at a time. Build,
+run the self-test, and visually test after each merge. Compatibility is not
+guaranteed: layers that edit the same files can conflict or change each
+other's behaviour, so resolve and document those issues on the integration
+branch. Only merge a tested composition into `main` after Wenza approves it.
+
+### Visual Studio: test, return, or roll back
+
+1. Open the original cloned solution.
+2. Use **Git > Fetch** to download new branches (or **Pull** to update the
+   current branch).
+3. Use the branch dropdown in the bottom/status bar or
+   **Git > Manage Branches** to check out `main`, a layer branch such as
+   `feature/single-intersection-traffic`, or `baseline/original`.
+4. Press **F5** to run that snapshot.
+5. To return to the complete application, check out `main`; to return to
+   the foundation, check out `baseline/original`.
+
+Checking out a branch changes the working files to that snapshot; it does
+not delete other branches. Do not extract a ZIP over the original clone.
