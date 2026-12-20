@@ -42,9 +42,60 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/single-intersection-traffic` remains preserved as its snapshot.
 
-## Signal-wide/yellow branch awaiting Wenza test
+## Signal-association branch awaiting Wenza test
 
-- `feature/signal-wide-yellow` is implemented from
+- `feature/signal-association` is implemented from
+  `feature/signal-wide-yellow` and is not merged. Wenza tested the
+  wide far-side gantries in a 2x2 layout and found the signals in the
+  road segment between two intersections ambiguous: he could not tell
+  which signal belonged to which intersection/approach.
+- Analysis: in reality a segment between two signalized intersections
+  contains far-side heads whose faces point back toward the previous
+  intersection (drivers who just crossed see only their backs) plus
+  the next intersection's approach heads facing the opposite way.
+  Facing, visors, and backplates distinguish them for a driver, who
+  sees only indications aimed at them (MUTCD 4D.05 far-side primaries
+  https://buildspec.codes/codes/mutcd/4d.05 ; 4D.06 visors directing
+  indications specifically to approaching traffic and visibility
+  limiting for other approaches
+  https://buildspec.codes/codes/mutcd/4d.06). Top-down view removes
+  that cue: every lamp is visible from above, so a far-side gantry
+  sitting in the block, near the next approach's stop line, reads as
+  belonging to the next intersection. Image/diagram references
+  checked: diverging-diamond aerial/project with two signalized
+  crossovers and mast arms
+  https://www.timmons.com/project/two-kings-casino-traffic-divergent-diamond/ ;
+  ASAM OpenDRIVE junction guideline diagrams noting duplicated
+  traffic lights on poles/above roadway on both sides of pedestrian
+  crossings
+  https://publications.pages.asam.net/standards/ASAM_OpenDRIVE/ASAM_OpenDRIVE_Junction_guideline/1.0.0/junction-guidelines/06_common_junctions/06_common_junctions.html ;
+  NACTO red-indications diagrams/photos of faces aimed per direction,
+  louvered to limit visible distance, with supplemental faces where
+  visibility requires
+  https://nacto.org/publication/urban-bikeway-design-guide/designing-safe-intersections/unsignalized-intersections/red-indications/
+- Four variants were rendered in Wenza's 2x2 layout and compared
+  (contact sheet saved outside the repo as
+  `pixel-drivers-signal-association-variants.png`): A current far-side
+  wide gantry — ambiguous in the block; B near-side wide gantry at the
+  stop line — each gantry hugs its own stop line/crosswalk and the
+  block middle stays empty; C far-side plus visor/chevron cues —
+  facing clearer but still detached from its stop line and close to
+  the next one; D dual near-side primary plus smaller far-side
+  repeater — most clutter, opposing repeaters crowd short vertical
+  blocks. Variant B was implemented (D-33), keeping Wenza's wide
+  full-road span, large lamps, no coloured stop-line strip, yellow
+  dilemma behaviour, and MUTCD markings. A pale visor lip marks the
+  approach-facing edge and white chevron tabs on the downstream edge
+  point in the direction of travel. Known trade-off: the gantry
+  briefly covers the front of a car queued at its stop line and cars
+  exiting underneath it; screenshots showed this acceptable and the
+  association unambiguous in 1x1, 2x2, and 3x2.
+- Verified 2026-12-20 on this branch: build succeeded with 0
+  warnings/0 errors; self-test PASS in 1x1/2x2/3x2/3x3 with 0
+  overlap, 0 red crossings, 0 stopped-in-box, 0 conflicts (yellow
+  committed crossings 46/1/14/10). Xvfb screenshots for 1x1, 2x2,
+  and 3x2 visually checked.
+- `feature/signal-wide-yellow` was implemented from
   `feature/signal-clarity-scaling` and is not merged. A new branch was
   used because Wenza made a local commit with his layout experiment on
   `feature/signal-clarity-scaling`; that commit stays untouched on the
@@ -137,9 +188,9 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/signal-wide-yellow` in Visual Studio: Git >
+Wenza tests `feature/signal-association` in Visual Studio: Git >
 Fetch, Git > Manage Branches, check out
-`origin/feature/signal-wide-yellow` as a new local branch, press F5
+`origin/feature/signal-association` as a new local branch, press F5
 (default one intersection), then optionally reapply his 6- or
 8-intersection `City` layout code in `MainWindow.cs`. His local layout
 commit remains on `feature/signal-clarity-scaling` and is not lost.

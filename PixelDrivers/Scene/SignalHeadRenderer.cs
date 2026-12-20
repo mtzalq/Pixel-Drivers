@@ -4,24 +4,31 @@ using PixelDrivers.Graphics;
 namespace PixelDrivers.Scene;
 
 /// <summary>
-/// Draws one wide far-side overhead traffic-signal gantry for every
-/// approach.
+/// Draws one wide near-side overhead traffic-signal gantry for every
+/// approach, immediately before that approach's stop line.
 ///
-/// Wenza rejected both the small side-mounted heads and the later small
-/// far-side capsule plus coloured stop-line strip: in the top-down view
-/// the strip read as a separate bar and the head itself was too small.
-/// This version removes the strip entirely. Each dark backplate spans
-/// almost the full width of the road it controls, on the far side of the
-/// intersection and directly in front of approaching cars, supported by
-/// a gantry beam with a post on each sidewalk. Three large lamps sit
-/// across that width; from the driver's point of view the order is red
-/// (left), yellow (centre), green (right), matching a horizontal signal
-/// face. MUTCD 4D.05 likewise favours far-side overhead faces centred
-/// over the controlled lanes over roadside post-mounted faces.
+/// Real-world primary faces are normally far-side overhead (MUTCD
+/// 4D.05), where a driver sees only the face aimed at them. A top-down
+/// viewer instead sees every face and back at once: with adjacent
+/// intersections, far-side gantries sit in the block between two
+/// intersections, close to the next approach's stop line, and Wenza
+/// could not tell which intersection each belonged to. Four variants
+/// were rendered and compared in a 2x2 layout (far-side, near-side,
+/// far-side with directional cues, and dual near+far). Near-side won
+/// for this view: each gantry hugs its own stop line/crosswalk, the
+/// middle of each block stays empty, and no second repeater adds
+/// clutter. Direction is still explicit: a pale visor lip marks the
+/// approach-facing edge and white chevron tabs on the downstream edge
+/// point in the direction of travel, toward the controlled
+/// intersection (compare MUTCD 4D.06 on visors directing indications
+/// specifically to approaching traffic).
 ///
-/// The gantry is drawn after the cars with a small offset shadow, so it
-/// reads as overhead infrastructure rather than a wall painted on the
-/// asphalt, while a car passing underneath is hidden only briefly.
+/// Wenza's earlier preferences are preserved: the dark backplate spans
+/// almost the full road width, three large lamps sit across it (red
+/// left, yellow centre, green right from the driver's view), and there
+/// is no coloured stop-line strip. The gantry is drawn after the cars
+/// with a small offset shadow, so it reads as overhead infrastructure
+/// rather than a wall painted on the asphalt.
 /// </summary>
 public static class SignalHeadRenderer
 {
@@ -59,21 +66,24 @@ public static class SignalHeadRenderer
             int eastWest = State(signals.EastWestGreen, signals.EastWestYellow);
             int northSouth = State(signals.NorthSouthGreen, signals.NorthSouthYellow);
 
-            // Each gantry sits beyond the far crossing (which ends 68 px
-            // from the intersection edge) and is centred on the road it
-            // controls, spanning nearly its whole 140 px width.
+            // Stop lines sit 74-82 px before each intersection edge and
+            // crosswalks span 22-68 px before it. Each gantry centre is
+            // 94 px before the edge: just upstream of its own stop line,
+            // so in a block between two intersections the two opposing
+            // gantries stay beside their own crosswalks instead of
+            // meeting in the middle of the block.
             AddApproach(
                 batch, Approach.Eastbound, eastWest, scale,
-                headCentre: new Vector2(xb + 90f, cy));
+                headCentre: new Vector2(xa - 94f, cy));
             AddApproach(
                 batch, Approach.Westbound, eastWest, scale,
-                headCentre: new Vector2(xa - 90f, cy));
+                headCentre: new Vector2(xb + 94f, cy));
             AddApproach(
                 batch, Approach.Southbound, northSouth, scale,
-                headCentre: new Vector2(cx, yb + 90f));
+                headCentre: new Vector2(cx, ya - 94f));
             AddApproach(
                 batch, Approach.Northbound, northSouth, scale,
-                headCentre: new Vector2(cx, ya - 90f));
+                headCentre: new Vector2(cx, yb + 94f));
         }
     }
 
@@ -125,6 +135,26 @@ public static class SignalHeadRenderer
         Vector2 shadowCentre = headCentre + new Vector2(5f, 7f);
         AddBackplate(batch, shadowCentre, horizontalTravel, halfSpan, halfThickness, scale, Palette.Curb);
         AddBackplate(batch, headCentre, horizontalTravel, halfSpan, halfThickness, scale, Palette.Housing);
+
+        // Directional cues for the top-down viewer, who sees backs and
+        // faces simultaneously: a pale visor lip on the approach-facing
+        // (upstream) edge, and white chevron tabs on the downstream
+        // edge pointing in the direction of travel, toward the
+        // intersection this signal controls.
+        Vector2 visorCentre = headCentre - direction * (halfThickness + 2.5f * scale);
+        batch.AddLine(
+            visorCentre + driverLeft * halfSpan,
+            visorCentre - driverLeft * halfSpan,
+            5f * scale, Palette.Line);
+        foreach (float across in new[] { -52f, 52f })
+        {
+            Vector2 tabBase = headCentre + direction * halfThickness + driverLeft * across;
+            batch.AddTriangle(
+                tabBase + direction * 13f * scale,
+                tabBase + driverLeft * 8f * scale,
+                tabBase - driverLeft * 8f * scale,
+                Palette.Line);
+        }
 
         Color4 red = state == 0 ? Palette.Red : Palette.LightOff;
         Color4 yellow = state == 1 ? Palette.Yellow : Palette.LightOff;

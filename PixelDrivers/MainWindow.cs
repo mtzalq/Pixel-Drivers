@@ -93,7 +93,7 @@ public sealed class MainWindow : GameWindow
             _renderer.Draw(mesh, car.Model, _view, _projection);
         }
 
-        // Far-side overhead traffic lights, rebuilt each frame because
+        // Near-side overhead traffic lights, rebuilt each frame because
         // their colours change. Drawn last so a car passing underneath
         // a mast arm never hides the signal face.
         SignalHeadRenderer.Build(_signalBatch, _simulation.Intersections);
