@@ -43,7 +43,7 @@ Pixel-Drivers/
 - `Graphics/ShapeBatch.cs`: hand-written shape vertex generation.
 - `Scene/City.cs`: configurable road lists; generates blocks/buildings and one `Intersection` per horizontal/vertical road pair.
 - `Scene/Intersection.cs`: one crossing and its independent `SignalClock`.
-- `Scene/SignalHeadRenderer.cs`: draws one approach signal per lane on the right-hand curb before its stop line; housing axis follows travel direction, green is nearest the intersection, and a connector arm links the head to its stop line.
+- `Scene/SignalHeadRenderer.cs`: draws one far-side overhead mast-arm signal face per approach, centred over the controlled lane with its face perpendicular to travel (red left, yellow centre, green right from the driver's view), plus an active-colour stop-line bar for that approach. `MainWindow` draws signals after cars so passing underneath never hides a face.
 - `Simulation/TrafficNetwork.cs`: builds right-hand straight routes from the configured city; each route carries one stop point per intersection passed.
 - `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping, same-lane queueing, don't-block-the-box exit checks, intersection-occupancy reservation, safe spawning/despawning, and signal-clock updates. Traffic demand and initial cars scale across configured routes.
 - `Simulation/SelfTest.cs`: headless logic soak tests for 1x1, 2x2, 3x2, and 3x3 layouts, including geometric conflict checks.

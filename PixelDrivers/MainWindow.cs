@@ -86,16 +86,18 @@ public sealed class MainWindow : GameWindow
         // The static city, one draw call.
         _renderer.Draw(_city.Static, Matrix4.Identity, _view, _projection);
 
-        // Traffic lights, rebuilt each frame because their colours change.
-        SignalHeadRenderer.Build(_signalBatch, _simulation.Intersections);
-        _renderer.Draw(_signalBatch, Matrix4.Identity, _view, _projection);
-
         // Cars: one shared mesh, one model matrix each.
         foreach (var car in _simulation.Cars)
         {
             ShapeBatch mesh = _carMeshes[ColourIndex(car.Colour)];
             _renderer.Draw(mesh, car.Model, _view, _projection);
         }
+
+        // Far-side overhead traffic lights, rebuilt each frame because
+        // their colours change. Drawn last so a car passing underneath
+        // a mast arm never hides the signal face.
+        SignalHeadRenderer.Build(_signalBatch, _simulation.Intersections);
+        _renderer.Draw(_signalBatch, Matrix4.Identity, _view, _projection);
 
         SwapBuffers();
     }

@@ -49,7 +49,7 @@ baseline + configurable intersections + single-intersection traffic = main
 | 0 | `baseline/original` | Original foundation | Preserved; never overwrite |
 | 1 | `feature/configurable-intersections` | Configurable roads and explicit intersections | Preserved snapshot; included in `main` |
 | 2 | `feature/single-intersection-traffic` | Centred lanes, braking, queues, safe spawn/despawn | Tested and accepted by Wenza; merged into `main` |
-| 3 | `feature/signal-clarity-scaling` | Clear approach signals and multi-intersection scaling checks | Implemented on branch; awaiting Wenza test, not merged |
+| 3 | `feature/signal-clarity-scaling` | Clear approach signals and multi-intersection scaling checks | Revised after Wenza rejected side-mounted heads; awaiting Wenza retest, not merged |
 | Next | `feature/<name>` | One new visible feature layer | Proposal until Wenza approves starting it |
 
 ### Layer rules

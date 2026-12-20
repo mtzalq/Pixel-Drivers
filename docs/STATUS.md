@@ -41,14 +41,23 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/single-intersection-traffic` remains preserved as its snapshot.
 
-## Signal-clarity/scaling branch awaiting Wenza test
+## Signal-clarity/scaling branch awaiting Wenza retest
 
 - `feature/signal-clarity-scaling` is implemented from `main` and is not
-  merged. Wenza must test it in Visual Studio before adoption.
-- Signal heads now sit on the right-hand curb before their own stop line.
-  The housing axis is parallel to travel, green is nearest the
-  intersection, and a connector arm links each head to its stop line.
-  Heads shrink slightly in multi-intersection layouts.
+  merged. Wenza tested the first side-mounted version and found it not
+  clear enough; the revised design below awaits his retest before any
+  adoption. If he rejects it, return to
+  `feature/single-intersection-traffic` (the last step), not `main`.
+- Signal faces are now far-side overhead mast-arm heads centred over
+  the lane they control, directly in front of approaching cars, with
+  the face perpendicular to travel and red-left/yellow-centre/
+  green-right from the driver's view. Each approach's stop line also
+  carries a bar in the active signal colour. This follows MUTCD 4D.05
+  guidance that far-side overhead faces centred over through lanes
+  operate more safely than roadside post-mounted faces:
+  https://buildspec.codes/codes/mutcd/4d.05
+  Heads shrink slightly in multi-intersection layouts and are drawn
+  after cars so a car passing underneath never hides a face.
 - Initial cars and traffic demand now spread/scale across all configured
   routes. Don't-block-the-box exit checks and intersection-occupancy
   reservation prevent queue spillback from causing cross-traffic overlap
@@ -56,8 +65,9 @@ Last updated: 2026-12-20
 - Verified 2026-12-20: build succeeded with 0 warnings/0 errors.
   Self-test PASS for default 1x1 (600s), Wenza 2x2 (600s), dense 3x2
   (300s), and dense 3x3 (300s), with 0 overlap, 0 red crossings, and
-  0 geometric conflicts in every layout. Xvfb screenshots for 1x1, 2x2,
-  and 3x3 showed approach-associated signals without head overlap.
+  0 geometric conflicts in every layout. After the far-side revision,
+  build/self-test were rerun and Xvfb screenshots for 1x1 and 2x2 were
+  visually checked for lane association and head/arm overlap.
 - Scaling limit: 3x3 is safe in the test but congested/slow because
   250 px horizontal-road spacing lets queues spill between intersections
   and reservation waits increase. This does not prove unlimited scaling;
@@ -101,9 +111,11 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/signal-clarity-scaling` in Visual Studio, first with
-the default one-intersection layout and then optionally with the temporary
-2x2 layout documented in `README.md`. Merge only after his approval.
+Wenza retests the revised `feature/signal-clarity-scaling` in Visual
+Studio (Pull if already on the branch), first with the default
+one-intersection layout and then optionally with the temporary 2x2
+layout documented in `README.md`. Merge only after his approval; if
+rejected, check out `feature/single-intersection-traffic`.
 Turning routes remain a proposal and must not start before that approval.
 
 ## Handoff checklist
