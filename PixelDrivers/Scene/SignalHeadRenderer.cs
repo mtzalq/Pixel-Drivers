@@ -1,3 +1,4 @@
+using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using PixelDrivers.Graphics;
 
@@ -70,9 +71,13 @@ public static class SignalHeadRenderer
         return faces;
     }
 
-    public static void Build(ShapeBatch batch, IReadOnlyList<Intersection> intersections)
+    public static void Build(
+        ShapeBatch batch, List<ShapeBatch> lampFans, List<ShapeBatch> faceLoops,
+        IReadOnlyList<Intersection> intersections)
     {
         batch.Clear();
+        lampFans.Clear();
+        faceLoops.Clear();
 
         // Faces are generated once for the full intersection list.
         // (The old Build called GetFaces per intersection, so its
@@ -91,13 +96,15 @@ public static class SignalHeadRenderer
             var state = states[face.IntersectionId];
             int lamp = face.Direction is ApproachDirection.Eastbound
                 or ApproachDirection.Westbound ? state.EastWest : state.NorthSouth;
-            AddApproach(batch, face, lamp);
+            AddApproach(batch, lampFans, faceLoops, face, lamp);
         }
     }
 
     private static int State(bool green, bool yellow) => green ? 2 : (yellow ? 1 : 0);
 
-    private static void AddApproach(ShapeBatch batch, SignalFace face, int state)
+    private static void AddApproach(
+        ShapeBatch batch, List<ShapeBatch> lampFans, List<ShapeBatch> faceLoops,
+        SignalFace face, int state)
     {
         Vector2 headCentre = face.Centre;
         Vector2 direction = face.Direction switch
@@ -125,9 +132,9 @@ public static class SignalHeadRenderer
         // the post mid-sidewalk) across the controlled lane only. It
         // must not reach into the opposing lane.
         Vector2 post = headCentre - driverLeft * 52f;
-        batch.AddLine(post, leftEnd, 6f, Palette.Housing);
-        batch.AddCircle(post, 7f, 16, Palette.Housing);
-        batch.AddCircle(post, 3f, 12, Palette.Curb);
+        batch.DrawLineBresenham(post, leftEnd, 6f, Palette.Housing);
+        batch.DrawCircleMidpoint(post, 7f, Palette.Housing);
+        batch.DrawCircleMidpoint(post, 3f, Palette.Curb);
 
         // Subtle dark offset shadow, then the backplate itself.
         AddBackplate(batch, headCentre + new Vector2(3f, 4f),
@@ -139,12 +146,23 @@ public static class SignalHeadRenderer
         Color4 yellow = state == 1 ? Palette.Yellow : Palette.LightOff;
         Color4 green = state == 2 ? Palette.Green : Palette.LightOff;
 
-        // Driver's view: red left, yellow centre, green right.
-        batch.AddCircle(headCentre + driverLeft * ApproachGeometry.LampOffset,
-            ApproachGeometry.LampRadius, 20, red);
-        batch.AddCircle(headCentre, ApproachGeometry.LampRadius, 20, yellow);
-        batch.AddCircle(headCentre - driverLeft * ApproachGeometry.LampOffset,
-            ApproachGeometry.LampRadius, 20, green);
+        // Backplate outline as one LineLoop (inset rounded perimeter).
+        faceLoops.Add(BuildBackplateLoop(
+            headCentre, horizontalTravel, halfSpan, halfThickness));
+
+        // Driver's view: red left, yellow centre, green right. Each lamp
+        // is a midpoint-circle outline filled as a TriangleFan.
+        foreach ((Vector2 centre, Color4 colour) in new[]
+        {
+            (headCentre + driverLeft * ApproachGeometry.LampOffset, red),
+            (headCentre, yellow),
+            (headCentre - driverLeft * ApproachGeometry.LampOffset, green)
+        })
+        {
+            var fan = new ShapeBatch(PrimitiveType.TriangleFan);
+            fan.DrawCircleMidpointFan(centre, ApproachGeometry.LampRadius, colour);
+            lampFans.Add(fan);
+        }
     }
 
     private static void AddBackplate(
@@ -171,5 +189,36 @@ public static class SignalHeadRenderer
                 centre.X + halfSpan, centre.Y + halfThickness,
                 8f, colour);
         }
+    }
+
+    private static ShapeBatch BuildBackplateLoop(
+        Vector2 centre, bool horizontalTravel, float halfSpan, float halfThickness)
+    {
+        float inset = 1.5f;
+        float a = halfThickness - inset; // across travel
+        float b = halfSpan - inset;      // along face span
+        var points = new List<Vector2>();
+        // Rounded-rectangle perimeter sampled from midpoint-circle arcs.
+        foreach ((float sx, float sy) in new[] { (1f, 1f), (-1f, 1f), (-1f, -1f), (1f, -1f) })
+        {
+            var arc = RasterAlgorithms.MidpointCircle(0, 0, 7)
+                .Where(p => Math.Sign(p.X) == sx || p.X == 0)
+                .Where(p => Math.Sign(p.Y) == sy || p.Y == 0)
+                .OrderBy(p => Math.Atan2(p.Y, p.X));
+            foreach (var p in arc)
+            {
+                float across = sx * (a - 7f) + p.X;
+                float along = sy * (b - 7f) + p.Y;
+                points.Add(horizontalTravel
+                    ? centre + new Vector2(across, along)
+                    : centre + new Vector2(along, across));
+            }
+        }
+        points = points
+            .OrderBy(p => Math.Atan2(p.Y - centre.Y, p.X - centre.X))
+            .Distinct().ToList();
+        var loop = new ShapeBatch(PrimitiveType.LineLoop);
+        loop.AddLoop(points, Palette.LightOff);
+        return loop;
     }
 }

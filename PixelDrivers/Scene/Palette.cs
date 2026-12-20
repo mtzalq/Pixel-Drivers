@@ -18,6 +18,8 @@ public static class Palette
     public static readonly Color4 LightOff   = Rgb(84, 88, 96);
     public static readonly Color4 Housing    = Rgb(44, 47, 53);
     public static readonly Color4 Shadow     = Rgb(34, 36, 41);
+    public static readonly Color4 CastShadow = new(34 / 255f, 36 / 255f, 41 / 255f, 0.20f);
+    public static readonly Color4 SidewalkJoint = Rgb(178, 169, 152);
     public static readonly Color4 Wheel      = Rgb(36, 38, 43);
     public static readonly Color4 Glass      = Rgb(214, 228, 236);
     public static readonly Color4 GlassBack  = Rgb(178, 198, 210);

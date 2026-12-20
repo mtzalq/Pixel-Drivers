@@ -25,7 +25,7 @@ This file is the entry point for any human or AI agent continuing the project.
 
 ## Current state
 
-The city, roads, buildings, 15 cars, signal cycle, stopping at red, and car spacing already exist. Pedestrians, cloud shadows, HUD/statistics, rush hour, and controls beyond `Esc` are still missing. Rendering currently uses only `PrimitiveType.Triangles`; the next planned phase is Graphics Foundation.
+The city, roads, buildings, 15 cars, signal cycle, stopping at red, and car spacing already exist. Pedestrians, cloud shadows, HUD/statistics, rush hour, and controls beyond `Esc` are still missing. Layer 08 (feature/08-graphics-foundation, awaiting Wenza test) adds all five primitive types, lecture raster algorithms, and shear/reflection transforms.
 
 ## Build and run
 

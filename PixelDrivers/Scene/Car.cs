@@ -1,3 +1,4 @@
+using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using PixelDrivers.Graphics;
 using PixelDrivers.Simulation;
@@ -38,10 +39,37 @@ public sealed class Car
     public Vector2 Position => Route.PointAt(Distance);
     public float Angle => Route.TangentAngleAt(Distance);
 
-    public Matrix4 Model =>
-        Matrix4.CreateScale(Length) *
-        Matrix4.CreateRotationZ(Angle) *
-        Matrix4.CreateTranslation(Position.X, Position.Y, 0f);
+    // Row-vector composition reads in application order:
+    // scale unit mesh -> rotate to heading -> translate to route point.
+    public Matrix4 Model => ModelAt(Position, Angle);
+
+    public static Matrix4 ModelAt(Vector2 position, float angle) =>
+        Transforms.Scale(Length, Length) *
+        Transforms.Rotate(angle) *
+        Transforms.Translate(position.X, position.Y);
+
+    /// <summary>
+    /// Sun-cast shadow: same placement, recentred, sheared in world
+    /// space (fixed sun), then offset. Shear is the visible Layer 08
+    /// transformation; traffic logic never reads the shadow.
+    /// </summary>
+    public Matrix4 ShadowModel => ShadowModelAt(Position, Angle);
+
+    public static Matrix4 ShadowModelAt(Vector2 position, float angle) =>
+        ModelAt(position, angle) *
+        Transforms.Translate(-position.X, -position.Y) *
+        Transforms.ShearX(0.22f) *
+        Transforms.Translate(position.X + 7f, position.Y + 9f);
+
+    /// <summary>Midpoint-ellipse shadow mesh in unit local space.</summary>
+    public static ShapeBatch BuildShadowMesh()
+    {
+        var mesh = new ShapeBatch(PrimitiveType.TriangleFan);
+        mesh.DrawEllipseMidpointFan(
+            Vector2.Zero, 0.54f, 0.36f, Palette.CastShadow,
+            pixelsPerUnit: Length);
+        return mesh;
+    }
 
     /// <summary>The car shape in local space: one unit long, pointing along +X.</summary>
     public static ShapeBatch BuildMesh(Color4 colour)
@@ -49,12 +77,19 @@ public sealed class Car
         var mesh = new ShapeBatch();
 
         // Wheels sit outside the body, so they read as wheels from above.
-        mesh.AddCircle(new Vector2(0.30f, -0.30f), 0.10f, 12, Palette.Wheel);
-        mesh.AddCircle(new Vector2(0.30f, 0.30f), 0.10f, 12, Palette.Wheel);
-        mesh.AddCircle(new Vector2(-0.30f, -0.30f), 0.10f, 12, Palette.Wheel);
-        mesh.AddCircle(new Vector2(-0.30f, 0.30f), 0.10f, 12, Palette.Wheel);
+        // Wheels are midpoint circles on the design-pixel grid
+        // (pixelsPerUnit = car length converts unit local space).
+        mesh.DrawCircleMidpoint(new Vector2(0.30f, -0.30f), 0.10f, Palette.Wheel,
+            pixelsPerUnit: Length);
+        mesh.DrawCircleMidpoint(new Vector2(0.30f, 0.30f), 0.10f, Palette.Wheel,
+            pixelsPerUnit: Length);
+        mesh.DrawCircleMidpoint(new Vector2(-0.30f, -0.30f), 0.10f, Palette.Wheel,
+            pixelsPerUnit: Length);
+        mesh.DrawCircleMidpoint(new Vector2(-0.30f, 0.30f), 0.10f, Palette.Wheel,
+            pixelsPerUnit: Length);
 
-        mesh.AddRoundedRect(-0.50f, -0.275f, 0.50f, 0.275f, 0.12f, colour);
+        mesh.AddRoundedRect(-0.50f, -0.275f, 0.50f, 0.275f, 0.12f, colour,
+            pixelsPerUnit: Length);
 
         // Windscreen and rear window
         mesh.AddRect(0.08f, -0.20f, 0.24f, 0.20f, Palette.Glass);

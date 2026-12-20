@@ -16,7 +16,12 @@ public sealed class MainWindow : GameWindow
     private City _city = null!;
     private TrafficSimulation _simulation = null!;
     private readonly List<ShapeBatch> _carMeshes = new();
+    private ShapeBatch _carShadowMesh = null!;
+    private ShapeBatch _buildingShadowMesh = null!;
+    private ShapeBatch _roofMesh = null!;
     private ShapeBatch _signalBatch = null!;
+    private readonly List<ShapeBatch> _lampFans = new();
+    private readonly List<ShapeBatch> _faceLoops = new();
 
     private bool _clampingWindowSize;
     private readonly Matrix4 _view = Matrix4.Identity;
@@ -33,6 +38,12 @@ public sealed class MainWindow : GameWindow
         // Fill-window view: no bars, so the clear colour is the ground
         // colour and the city paints over the whole framebuffer.
         GL.ClearColor(Palette.Ground);
+        // Translucent cast shadows (Layer 08 shear evidence).
+        GL.Enable(EnableCap.Blend);
+        // Required for gl_PointSize in the vertex shader to take effect;
+        // without it GL Points render at fixed size 1 (or vanish).
+        GL.Enable(EnableCap.ProgramPointSize);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
         string shaderFolder = Path.Combine(AppContext.BaseDirectory, "Shaders");
         _shader = new Shader(
@@ -49,6 +60,9 @@ public sealed class MainWindow : GameWindow
         );
         _simulation = new TrafficSimulation(_city, CurrentVisibleRect());
         _signalBatch = new ShapeBatch();
+        _carShadowMesh = Car.BuildShadowMesh();
+        _buildingShadowMesh = BuildUnitSquare(Palette.CastShadow);
+        _roofMesh = BuildRoofMesh();
 
         BuildCars();
     }
@@ -94,23 +108,88 @@ public sealed class MainWindow : GameWindow
         Matrix4 projection = Matrix4.CreateOrthographicOffCenter(
             visible.X0, visible.X1, visible.Y1, visible.Y0, -1f, 1f);
 
-        // The static city (core plus extension), one draw call.
-        _renderer.Draw(_city.Static, Matrix4.Identity, _view, projection);
+        float scale = FramebufferSize.Y / Math.Max(1f, visible.Height);
+        float pointSize = Math.Clamp(6f * scale, 2f, 16f);
 
-        // Cars: one shared mesh, one model matrix each.
+        // Static city Triangles, then GL Lines (curb arcs/joints) and
+        // GL Points (DDA dotted guidance), all under traffic.
+        _renderer.Draw(_city.Static, Matrix4.Identity, _view, projection);
+        _renderer.Draw(_city.StaticLines, Matrix4.Identity, _view, projection);
+        _renderer.Draw(_city.StaticPoints, Matrix4.Identity, _view, projection, pointSize);
+
+        // Building cast shadows: unit square scaled non-uniformly,
+        // sheared by the fixed sun, translated to each footprint.
+        // Culled to the visible rect so the extension stays cheap.
+        foreach (BuildingInstance building in _city.BuildingInstances)
+        {
+            if (!Visible(building, visible)) continue;
+            Matrix4 shadow =
+                Transforms.Scale(building.Width, building.Height) *
+                Transforms.ShearX(0.22f) *
+                Transforms.Translate(
+                    building.Centre.X + 10f, building.Centre.Y + 12f);
+            _renderer.Draw(_buildingShadowMesh, shadow, _view, projection);
+        }
+        _renderer.Draw(_city.Buildings, Matrix4.Identity, _view, projection);
+
+        // Roof plant: one asymmetric mesh, reflected on alternate
+        // buildings (determinant -1), scaled uniformly, translated.
+        foreach (BuildingInstance building in _city.BuildingInstances)
+        {
+            if (!building.HasRoofDetail || !Visible(building, visible)) continue;
+            float size = Math.Min(building.Width, building.Height);
+            Matrix4 roof =
+                Transforms.Scale(size, size) *
+                (building.ReflectRoof
+                    ? Transforms.ReflectAcrossYAxis()
+                    : Matrix4.Identity) *
+                Transforms.Translate(building.Centre.X, building.Centre.Y);
+            _renderer.Draw(_roofMesh, roof, _view, projection);
+        }
+
+        // Car shadows (midpoint-ellipse TriangleFan, sheared), then cars.
+        foreach (var car in _simulation.Cars)
+            _renderer.Draw(_carShadowMesh, car.ShadowModel, _view, projection);
         foreach (var car in _simulation.Cars)
         {
             ShapeBatch mesh = _carMeshes[ColourIndex(car.Colour)];
             _renderer.Draw(mesh, car.Model, _view, projection);
         }
 
-        // Near-side overhead traffic lights, rebuilt each frame because
-        // their colours change. Drawn last so a car passing underneath
-        // a mast arm never hides the signal face.
-        SignalHeadRenderer.Build(_signalBatch, _simulation.Intersections);
+        // Signals last: housing Triangles, lamp TriangleFans, and
+        // backplate LineLoops, rebuilt each frame for lamp colours.
+        SignalHeadRenderer.Build(
+            _signalBatch, _lampFans, _faceLoops, _simulation.Intersections);
         _renderer.Draw(_signalBatch, Matrix4.Identity, _view, projection);
+        foreach (ShapeBatch fan in _lampFans)
+            _renderer.Draw(fan, Matrix4.Identity, _view, projection);
+        foreach (ShapeBatch loop in _faceLoops)
+            _renderer.Draw(loop, Matrix4.Identity, _view, projection);
 
         SwapBuffers();
+    }
+
+    private static bool Visible(BuildingInstance b, VisibleWorldRect visible)
+        => b.X1 > visible.X0 - 64f && b.X0 < visible.X1 + 64f
+        && b.Y1 > visible.Y0 - 64f && b.Y0 < visible.Y1 + 64f;
+
+    private static ShapeBatch BuildUnitSquare(Color4 colour)
+    {
+        var mesh = new ShapeBatch();
+        mesh.AddRect(-0.5f, -0.5f, 0.5f, 0.5f, colour);
+        return mesh;
+    }
+
+    /// <summary>Asymmetric roof plant so reflection is visible.</summary>
+    private static ShapeBatch BuildRoofMesh()
+    {
+        var mesh = new ShapeBatch();
+        mesh.AddRect(0.08f, -0.30f, 0.38f, -0.05f, Palette.Curb); // HVAC unit
+        mesh.DrawLineBresenham(new Vector2(-0.38f, 0.28f),
+            new Vector2(0.20f, 0.28f), 3f, Palette.Curb, pixelsPerUnit: 100f);
+        mesh.DrawCircleMidpoint(new Vector2(-0.28f, 0.12f), 0.09f,
+            Palette.Curb, pixelsPerUnit: 100f); // vent
+        return mesh;
     }
 
     private int ColourIndex(Color4 colour)

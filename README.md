@@ -55,8 +55,7 @@ _city = new City(
 - التخطيط الافتراضي المعتمد يظل تقاطعًا واحدًا. تم اختبار 1×1 و2×2 و3×2 و4×2 و3×3 من ناحية الاتساق والسلامة، لكن 3×3 مزدحم وبطيء بسبب قرب التقاطعات وامتداد الطوابير؛ لا يعني ذلك أن أي عدد أو تقارب للطرق سيعمل بكفاءة دون اختبار جديد.
 
 ## إيه اللي لسه ناقص
-- دعم أنواع OpenGL primitives المطلوبة غير `Triangles`.
-- إظهار Reflection أو Shearing بوضوح.
+- (تم في Layer 08) خمسة أنواع primitives وخوارزميات المحاضرة وتحويلات shear/reflection.
 - المشاة، ظل السحاب، HUD والإحصاءات، Rush Hour، والتحكم الإضافي.
 - الاختبار النهائي والتقرير ولقطات الشاشة وحزمة التسليم.
 
@@ -83,11 +82,11 @@ gl_Position = uProjection * uView * uModel * vec4(aPos, 0.0, 1.0);
 والمصفوفة `uModel` بتتبني في C# لكل عربية:
 
 ```csharp
-Matrix4.CreateScale(Length) * Matrix4.CreateRotationZ(Angle) * Matrix4.CreateTranslation(Position.X, Position.Y, 0f)
+Transforms.Scale(Length, Length) * Transforms.Rotate(Angle) * Transforms.Translate(Position.X, Position.Y)
 ```
 
 يعني: تكبير ← دوران ← انتقال. والعربية بترسم باستخدام نفس الـmesh بمصفوفة مختلفة.
 
 ## ملاحظات
-- `ShapeBatch` هو طبقة الرسم: `AddLine` و `AddCircle` و `AddEllipse` مكتوبين بإيدينا فوق `GL_TRIANGLES`.
-- المشهد كله حاليًا بيترسم بـ`GL_TRIANGLES`.
+- `RasterAlgorithms` فيه Bresenham وDDA وmidpoint circle/ellipse، و`ShapeBatch` بيحوّل نقاطهم لخمسة primitives حقيقية في المشهد، و`Transforms` فيه scale/rotate/translate/shear/reflect بتتطبق في الـvertex shader.
+- المشهد بيستخدم Triangles وTriangleFan وLines وLineLoop وPoints.

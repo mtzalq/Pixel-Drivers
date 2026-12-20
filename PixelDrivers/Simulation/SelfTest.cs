@@ -1,3 +1,5 @@
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
 using PixelDrivers.Graphics;
 using PixelDrivers.Scene;
 
@@ -125,7 +127,11 @@ public static class SelfTest
         Console.WriteLine(
             $"SELF-TEST offscreen-spawn-despawn {(spawnPassed ? "PASS" : "FAIL")} {spawnDetail}");
 
-        bool allPassed = dilemmaPassed && viewportPassed && spawnPassed;
+        bool graphicsPassed = CheckGraphicsFoundation(layouts[0].City, out string graphicsDetail);
+        Console.WriteLine(
+            $"SELF-TEST graphics-foundation {(graphicsPassed ? "PASS" : "FAIL")} {graphicsDetail}");
+
+        bool allPassed = dilemmaPassed && viewportPassed && spawnPassed && graphicsPassed;
         foreach (Layout layout in layouts)
         {
             bool consistent = CheckConsistency(layout, out string consistencyDetail);
@@ -156,6 +162,75 @@ public static class SelfTest
 
         Console.WriteLine($"SELF-TEST {(allPassed ? "PASS" : "FAIL")}");
         return allPassed ? 0 : 1;
+    }
+
+
+    /// <summary>
+    /// Layer 08 evidence: lecture algorithms exact vectors, all five
+    /// primitive types present in generated scene batches, and
+    /// transformation matrices (shear/reflection/composition order).
+    /// </summary>
+    private static bool CheckGraphicsFoundation(City city, out string detail)
+    {
+        bool Near(Vector2 a, Vector2 b) => Vector2.Distance(a, b) < 0.01f;
+
+        var bresenham = RasterAlgorithms.BresenhamLine(0, 0, 5, 2);
+        var dda = RasterAlgorithms.DdaLine(0, 0, 5, 2);
+        var circle = RasterAlgorithms.MidpointCircle(0, 0, 8);
+        var ellipse = RasterAlgorithms.MidpointEllipse(0, 0, 31, 17);
+        bool algorithms =
+            bresenham.SequenceEqual(new[] { (0,0),(1,0),(2,1),(3,1),(4,2),(5,2) }) &&
+            dda.Count == 6 && dda[0] == (0,0) && dda[^1] == (5,2) &&
+            circle.Count == 44 && circle.Contains((8,0)) && circle.Contains((0,8)) &&
+            ellipse.Count == 140 && ellipse.Contains((31,0)) && ellipse.Contains((0,17)) &&
+            RasterAlgorithms.FilledSpans(circle).Count == 17;
+
+        var signalBatch = new ShapeBatch();
+        var lampFans = new List<ShapeBatch>();
+        var faceLoops = new List<ShapeBatch>();
+        SignalHeadRenderer.Build(signalBatch, lampFans, faceLoops, city.Intersections);
+        var primitives = new HashSet<PrimitiveType>
+        {
+            city.Static.Primitive, city.StaticLines.Primitive,
+            city.StaticPoints.Primitive, Car.BuildShadowMesh().Primitive
+        };
+        primitives.UnionWith(lampFans.Select(f => f.Primitive));
+        primitives.UnionWith(faceLoops.Select(f => f.Primitive));
+        bool primitiveOk =
+            primitives.SetEquals(new[]
+            {
+                PrimitiveType.Triangles, PrimitiveType.TriangleFan,
+                PrimitiveType.Lines, PrimitiveType.LineLoop, PrimitiveType.Points
+            }) &&
+            lampFans.Count == 12 && faceLoops.Count == 4 &&
+            city.StaticPoints.VertexCount > 0 &&
+            city.StaticLines.VertexCount % 2 == 0 &&
+            city.SidewalkJointCount > 0;
+
+        bool transforms =
+            Near(Transforms.Apply(Transforms.ShearX(0.25f), new Vector2(0, 4)),
+                 new Vector2(1, 4)) &&
+            Math.Abs(Transforms.Determinant2x2(Transforms.ShearX(0.22f)) - 1f) < 0.001f &&
+            Near(Transforms.Apply(Transforms.ReflectAcrossYAxis(), new Vector2(3, 2)),
+                 new Vector2(-3, 2)) &&
+            Math.Abs(Transforms.Determinant2x2(Transforms.ReflectAcrossYAxis()) + 1f) < 0.001f &&
+            Near(Transforms.Apply(
+                    Transforms.Scale(2f, 3f) * Transforms.ShearX(0.5f) *
+                    Transforms.Translate(10f, 20f), new Vector2(1, 1)),
+                 new Vector2(13.5f, 23f)) &&
+            Near(Transforms.Apply(
+                    Car.ModelAt(new Vector2(100, 200), 0f), new Vector2(0.5f, 0)),
+                 new Vector2(129, 200)) &&
+            city.BuildingInstances.Any(b => b.HasRoofDetail && b.ReflectRoof) &&
+            city.BuildingInstances.Any(b => b.HasRoofDetail && !b.ReflectRoof);
+
+        detail =
+            $"bresenham={bresenham.Count} dda={dda.Count} circleR8={circle.Count} " +
+            $"ellipse31x17={ellipse.Count} primitives={primitives.Count}/5 " +
+            $"lampFans={lampFans.Count} faceLoops={faceLoops.Count} " +
+            $"points={city.StaticPoints.VertexCount} lineVerts={city.StaticLines.VertexCount} " +
+            $"sidewalkJoints={city.SidewalkJointCount} shearDet=1 reflectDet=-1";
+        return algorithms && primitiveOk && transforms;
     }
 
     /// <summary>

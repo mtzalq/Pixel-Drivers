@@ -42,6 +42,30 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
+## Layer 08 Graphics Foundation awaiting Wenza test
+
+- `feature/08-graphics-foundation` from layer 07 (`006ab43`), not merged.
+  Requirement mapping: (1) five primitive types in scene - Triangles
+  city/cars, TriangleFan signal lamps + car shadows, Lines curb arcs +
+  sidewalk joints, LineLoop backplate outlines, Points DDA dotted
+  guidance; (2) hand-written Bresenham/DDA/midpoint circle/midpoint
+  ellipse in `Graphics/RasterAlgorithms.cs` with named adapters, used
+  for mast arms/building outlines, dotted guidance, lamps/wheels/post,
+  and car shadows; (3) vertex colours + vertex/fragment shaders;
+  (4) translation/rotation/scaling/shearing/reflection via
+  `Graphics/Transforms.cs` (car placement, sheared cast shadows,
+  non-uniform building scale, reflected alternate roof plant);
+  (5) matrices applied in `Shaders/basic.vert`.
+- Verified 2026-12-20: build 0 warnings/0 errors; self-test PASS all
+  layouts plus graphics-foundation line (bresenham=6 dda=6 circleR8=44
+  ellipse31x17=140 primitives=5/5 lampFans=12 faceLoops=4 points=12
+  sidewalkJoints=200 shearDet=1 reflectDet=-1); traffic soaks PASS
+  0 overlap/red/conflicts. Xvfb screenshots 1x1, intersection zoom,
+  resize 1920x800/900x1300/640x400 inspected: shadows/reflected roofs
+  visible, lamps round, fill-window undistorted, no clutter added.
+- If Wenza rejects this layer, return to
+  `feature/07-intersection-visual-polish`; `main` unchanged.
+
 ## Layer 07 intersection visual polish awaiting Wenza test
 
 - `feature/07-intersection-visual-polish` is implemented from
@@ -304,8 +328,7 @@ Last updated: 2026-12-20
 ## Missing or incomplete
 
 - Cars do not turn yet; routes are straight only in this step.
-- Rendering uses only `PrimitiveType.Triangles`; at least four primitive types are required.
-- Reflection or shearing is not yet clearly demonstrated.
+- (Layer 08, awaiting test) five primitive types, lecture algorithms, shear/reflection.
 - Pedestrians, cloud shadows, HUD/statistics, Rush Hour, and controls
   beyond `Esc` are not implemented.
 - Deferred proposals in `docs/ADDITIONAL-FEATURES.md` remain proposals.
@@ -329,17 +352,12 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/07-intersection-visual-polish` in Visual Studio:
+Wenza tests `feature/08-graphics-foundation` in Visual Studio:
 Git > Fetch, Git > Manage Branches, check out
-`origin/feature/07-intersection-visual-polish` as a new local branch,
-press F5 (default one intersection), resize the window wide and tall
-(the city should fill the frame with more city, never bars or
-stretch), then optionally reapply his 6- or 8-intersection `City`
-layout code in `MainWindow.cs` and check the compact signal strips,
-compressed crosswalk/stop-line spacing, and segment face separation.
-Merge only after his approval; if rejected, check out
-`feature/06-consistent-road-markings`. After approval, the next layer
-is Graphics lecture algorithms; turning routes remain a proposal.
+`origin/feature/08-graphics-foundation`, press F5, check signal lamps,
+dotted guidance points, sidewalk joints, cast shadows, reflected roof
+plant, and resize wide/tall. Merge only after his approval; if
+rejected, check out `feature/07-intersection-visual-polish`.
 
 ## Handoff checklist
 

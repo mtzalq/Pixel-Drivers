@@ -1,3 +1,4 @@
+using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using PixelDrivers.Graphics;
 
@@ -54,6 +55,16 @@ public sealed record ApproachMarking(
     (float X0, float Y0, float X1, float Y1) StopLine,
     (float X0, float Y0, float X1, float Y1) Crosswalk);
 
+/// <summary>One building instance for shadow/roof model matrices.</summary>
+public sealed record BuildingInstance(
+    float X0, float Y0, float X1, float Y1,
+    bool HasRoofDetail, bool ReflectRoof)
+{
+    public Vector2 Centre => new((X0 + X1) * 0.5f, (Y0 + Y1) * 0.5f);
+    public float Width => X1 - X0;
+    public float Height => Y1 - Y0;
+}
+
 public sealed class City
 {
     public const float Width = 1600f;
@@ -77,6 +88,14 @@ public sealed class City
     public IReadOnlyList<(float Y0, float Y1)> HorizontalRoads => _horizontalRoads;
     public List<Intersection> Intersections { get; } = new();
     public ShapeBatch Static { get; } = new();
+    /// <summary>Building fills/outlines, drawn after cast shadows.</summary>
+    public ShapeBatch Buildings { get; } = new();
+    /// <summary>GL Lines: rounded-curb arcs and sidewalk joints.</summary>
+    public ShapeBatch StaticLines { get; } = new(PrimitiveType.Lines);
+    /// <summary>GL Points: DDA-sampled dotted guidance in intersections.</summary>
+    public ShapeBatch StaticPoints { get; } = new(PrimitiveType.Points);
+    public List<BuildingInstance> BuildingInstances { get; } = new();
+    public int SidewalkJointCount { get; private set; }
 
     /// <summary>One generated marking set per approach; count is always 4 x intersections.</summary>
     public List<ApproachMarking> ApproachMarkings { get; } = new();
@@ -163,6 +182,7 @@ public sealed class City
             Static.AddRect(x0, BoundsY0, x1, BoundsY1, Palette.Road);
 
         AddCurbs();
+        AddSidewalkJoints();
 
         // Rounded curb corners: asphalt extends into the corner along a
         // quarter arc, as at a real intersection, instead of meeting the
@@ -212,6 +232,41 @@ public sealed class City
                 CurbSegmentCount++;
                 Static.AddRect(x0 - 4f, a, x0, b, Palette.Curb);
                 Static.AddRect(x1, a, x1 + 4f, b, Palette.Curb);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sidewalk expansion joints as GL Lines on an absolute 90 px grid.
+    /// Segments are clipped by the same interval subtraction as curbs,
+    /// so a joint never paints across a crossing road.
+    /// </summary>
+    private void AddSidewalkJoints()
+    {
+        foreach (var (y0, y1) in _horizontalRoads)
+        {
+            var exclusions = _verticalRoads.Select(r => (r.X0, r.X1)).ToList();
+            for (float x = MathF.Ceiling(BoundsX0 / 90f) * 90f; x < BoundsX1; x += 90f)
+            {
+                if (exclusions.Any(e => x >= e.Item1 && x <= e.Item2)) continue;
+                SidewalkJointCount += 2;
+                StaticLines.AddSegment(new Vector2(x, y0 - SidewalkWidth),
+                    new Vector2(x, y0), Palette.SidewalkJoint);
+                StaticLines.AddSegment(new Vector2(x, y1),
+                    new Vector2(x, y1 + SidewalkWidth), Palette.SidewalkJoint);
+            }
+        }
+        foreach (var (x0, x1) in _verticalRoads)
+        {
+            var exclusions = _horizontalRoads.Select(r => (r.Y0, r.Y1)).ToList();
+            for (float y = MathF.Ceiling(BoundsY0 / 90f) * 90f; y < BoundsY1; y += 90f)
+            {
+                if (exclusions.Any(e => y >= e.Item1 && y <= e.Item2)) continue;
+                SidewalkJointCount += 2;
+                StaticLines.AddSegment(new Vector2(x0 - SidewalkWidth, y),
+                    new Vector2(x0, y), Palette.SidewalkJoint);
+                StaticLines.AddSegment(new Vector2(x1, y),
+                    new Vector2(x1 + SidewalkWidth, y), Palette.SidewalkJoint);
             }
         }
     }
@@ -282,7 +337,7 @@ public sealed class City
                 if (w < 48f || h < 42f ||
                     w < intendedW * 0.72f || h < intendedH * 0.72f) continue;
 
-                AddBuilding(centreX - w * 0.5f, centreY - h * 0.5f, w, h, random);
+                AddBuilding(centreX - w * 0.5f, centreY - h * 0.5f, w, h, random, (col + row) % 2 == 0);
             }
         }
     }
@@ -296,27 +351,26 @@ public sealed class City
         return centres;
     }
 
-    private void AddBuilding(float x, float y, float w, float h, Random random)
+    private void AddBuilding(float x, float y, float w, float h, Random random, bool reflectRoof)
     {
         Color4 colour = Palette.Buildings[random.Next(Palette.Buildings.Length)];
         BuildingRects.Add((x, y, x + w, y + h));
-        Static.AddRect(x, y, x + w, y + h, colour);
-        Static.AddLine(new Vector2(x, y), new Vector2(x + w, y), 3f, Palette.Curb);
-        Static.AddLine(new Vector2(x + w, y), new Vector2(x + w, y + h), 3f, Palette.Curb);
-        Static.AddLine(new Vector2(x + w, y + h), new Vector2(x, y + h), 3f, Palette.Curb);
-        Static.AddLine(new Vector2(x, y + h), new Vector2(x, y), 3f, Palette.Curb);
+        Buildings.AddRect(x, y, x + w, y + h, colour);
+        // Building outlines are lecture Bresenham lines (thick-stamped).
+        Buildings.DrawLineBresenham(new Vector2(x, y), new Vector2(x + w, y), 3f, Palette.Curb);
+        Buildings.DrawLineBresenham(new Vector2(x + w, y), new Vector2(x + w, y + h), 3f, Palette.Curb);
+        Buildings.DrawLineBresenham(new Vector2(x + w, y + h), new Vector2(x, y + h), 3f, Palette.Curb);
+        Buildings.DrawLineBresenham(new Vector2(x, y + h), new Vector2(x, y), 3f, Palette.Curb);
 
-        // Roof detail varies per building and is often dropped, so the
-        // grid does not read as identical stamped squares.
-        if (random.NextDouble() < 0.62)
-        {
-            float rw = w * (0.20f + (float)random.NextDouble() * 0.22f);
-            float rh = h * (0.20f + (float)random.NextDouble() * 0.22f);
-            float rx = x + w * (0.14f + (float)random.NextDouble() * 0.45f);
-            float ry = y + h * (0.14f + (float)random.NextDouble() * 0.45f);
-            Static.AddRect(rx, ry, MathF.Min(rx + rw, x + w - 8f),
-                MathF.Min(ry + rh, y + h - 8f), Palette.Curb);
-        }
+        // Roof plant is a shared asymmetric mesh instanced per building;
+        // alternate buildings reflect it (see MainWindow/Transforms).
+        bool hasRoof = random.NextDouble() < 0.62;
+        // Consume the same random values the old CPU-placed roof used,
+        // so seeded colours/sizes elsewhere do not shift.
+        _ = random.NextDouble(); _ = random.NextDouble();
+        _ = random.NextDouble(); _ = random.NextDouble();
+        BuildingInstances.Add(new BuildingInstance(
+            x, y, x + w, y + h, hasRoof, reflectRoof));
     }
 
     /// <summary>
@@ -401,17 +455,9 @@ public sealed class City
         if (length <= 0f) return;
         Vector2 direction = (to - from) / length;
 
-        const float dot = 12f;
-        const float gap = 10f;
-        int count = Math.Max(1, (int)MathF.Floor((length + gap) / (dot + gap)));
-        float used = count * dot + (count - 1) * gap;
-        float start = (length - used) * 0.5f;
-        for (int i = 0; i < count; i++)
-        {
-            float d = start + i * (dot + gap);
-            Static.AddLine(from + direction * d,
-                from + direction * MathF.Min(d + dot, length), 4f, colour);
-        }
+        // DDA samples the guidance segment; every 22 px sample becomes
+        // one round GL Point (diameter set from framebuffer scale).
+        StaticPoints.DrawLineDdaPoints(from, to, 22, colour);
     }
 
     /// <summary>Intervals of [start, end] left after removing exclusions,
@@ -692,7 +738,15 @@ public sealed class City
         for (int i = 0; i < segments; i++)
         {
             Static.AddTriangle(corner, ArcPoint(i), ArcPoint(i + 1), Palette.Road);
-            Static.AddLine(ArcPoint(i), ArcPoint(i + 1), 3f, Palette.Curb);
+            // Curb arc stroke: Bresenham points joined as true GL Lines.
+            var arcPoints = RasterAlgorithms.BresenhamLine(
+                (int)Math.Round(ArcPoint(i).X), (int)Math.Round(ArcPoint(i).Y),
+                (int)Math.Round(ArcPoint(i + 1).X), (int)Math.Round(ArcPoint(i + 1).Y));
+            for (int j = 0; j + 1 < arcPoints.Count; j++)
+                StaticLines.AddSegment(
+                    new Vector2(arcPoints[j].X, arcPoints[j].Y),
+                    new Vector2(arcPoints[j + 1].X, arcPoints[j + 1].Y),
+                    Palette.Curb);
         }
     }
 
