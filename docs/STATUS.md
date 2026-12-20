@@ -90,6 +90,19 @@ Last updated: 2026-12-20
   briefly covers the front of a car queued at its stop line and cars
   exiting underneath it; screenshots showed this acceptable and the
   association unambiguous in 1x1, 2x2, and 3x2.
+- Window resizing (D-34): the 1600x1000 world is never stretched.
+  `Graphics/LetterboxViewport.cs` computes the largest centred
+  viewport of world aspect inside the framebuffer (framebuffer
+  pixels, so DPI scaling is correct); leftover space is dark
+  letterbox/pillarbox bars cleared each frame. Minimum client size
+  640x400 is set via OpenTK `MinimumClientSize` and enforced again by
+  a custom guarded clamp in `MainWindow.OnResize` (guard flag
+  prevents resize loops) for platforms ignoring the hint.
+  `OnFramebufferResize` and per-frame recomputation keep the viewport
+  correct across resizes/DPI changes. Self-test checks viewport math
+  for wide/tall/exact/odd sizes; Xvfb screenshots at 1920x800
+  (pillarbox), 900x1300 (letterbox), and 640x400 (exact minimum)
+  visually checked: roads/cars/signals undistorted.
 - Verified 2026-12-20 on this branch: build succeeded with 0
   warnings/0 errors; self-test PASS in 1x1/2x2/3x2/3x3 with 0
   overlap, 0 red crossings, 0 stopped-in-box, 0 conflicts (yellow
@@ -138,6 +151,19 @@ Last updated: 2026-12-20
   prevent queue spillback overlap in tested layouts. Scaling limit
   unchanged: 3x3 is safe but congested/slow; denser/closer layouts
   need new tests (D-28).
+- Window resizing (D-34): the 1600x1000 world is never stretched.
+  `Graphics/LetterboxViewport.cs` computes the largest centred
+  viewport of world aspect inside the framebuffer (framebuffer
+  pixels, so DPI scaling is correct); leftover space is dark
+  letterbox/pillarbox bars cleared each frame. Minimum client size
+  640x400 is set via OpenTK `MinimumClientSize` and enforced again by
+  a custom guarded clamp in `MainWindow.OnResize` (guard flag
+  prevents resize loops) for platforms ignoring the hint.
+  `OnFramebufferResize` and per-frame recomputation keep the viewport
+  correct across resizes/DPI changes. Self-test checks viewport math
+  for wide/tall/exact/odd sizes; Xvfb screenshots at 1920x800
+  (pillarbox), 900x1300 (letterbox), and 640x400 (exact minimum)
+  visually checked: roads/cars/signals undistorted.
 - Verified 2026-12-20 on this branch: build succeeded with 0
   warnings/0 errors. Self-test PASS: direct yellow dilemma cases
   (close/fast proceeds; far, slow, and cannot-cross-before-red stop),

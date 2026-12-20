@@ -1,3 +1,4 @@
+using PixelDrivers.Graphics;
 using PixelDrivers.Scene;
 
 namespace PixelDrivers.Simulation;
@@ -83,7 +84,24 @@ public static class SelfTest
             $"SELF-TEST yellow-dilemma-cases {(dilemmaPassed ? "PASS" : "FAIL")} " +
             "closeFast=proceed far=stop slow=stop cannotCrossBeforeRed=stop");
 
-        bool allPassed = dilemmaPassed;
+        // Letterbox viewport math: wide, tall, exact, and odd sizes
+        // must keep the 1600x1000 aspect ratio, centred, never stretched.
+        bool viewportPassed =
+            LetterboxViewport.Calculate(1920, 800, City.Width, City.Height) ==
+                new LetterboxViewport(320, 0, 1280, 800) &&
+            LetterboxViewport.Calculate(800, 1200, City.Width, City.Height) ==
+                new LetterboxViewport(0, 350, 800, 500) &&
+            LetterboxViewport.Calculate(640, 400, City.Width, City.Height) ==
+                new LetterboxViewport(0, 0, 640, 400) &&
+            LetterboxViewport.Calculate(1000, 700, City.Width, City.Height) ==
+                new LetterboxViewport(0, 37, 1000, 625) &&
+            LetterboxViewport.Calculate(0, 0, City.Width, City.Height) ==
+                new LetterboxViewport(0, 0, 0, 0);
+        Console.WriteLine(
+            $"SELF-TEST letterbox-viewport {(viewportPassed ? "PASS" : "FAIL")} " +
+            "wide=pillarbox tall=letterbox exact=full odd=centred");
+
+        bool allPassed = dilemmaPassed && viewportPassed;
         foreach (Layout layout in layouts)
         {
             Result result = RunLayout(layout);

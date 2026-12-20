@@ -6,6 +6,11 @@ namespace PixelDrivers;
 
 public static class Program
 {
+    /// <summary>Smallest readable client size; enforced by OpenTK's
+    /// MinimumClientSize and again by MainWindow's resize handler.</summary>
+    public const int MinimumClientWidth = 640;
+    public const int MinimumClientHeight = 400;
+
     public static void Main(string[] args)
     {
         if (args.Contains("--self-test"))
@@ -17,6 +22,10 @@ public static class Program
         var nws = new NativeWindowSettings
         {
             ClientSize = new Vector2i(1600, 1000),
+            // OpenTK/GLFW minimum client size: below 640x400 the scene
+            // stops being readable. Aspect ratio is preserved by the
+            // letterbox viewport at every size above this minimum.
+            MinimumClientSize = new Vector2i(MinimumClientWidth, MinimumClientHeight),
             Title = "Pixel Drivers",
             APIVersion = new Version(3, 3),
             Profile = ContextProfile.Core,

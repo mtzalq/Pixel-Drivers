@@ -37,7 +37,8 @@ Pixel-Drivers/
 ## Responsibilities
 
 - `Program.cs`: application entry point only.
-- `MainWindow.cs`: window, input, and coordination of update/render.
+- `MainWindow.cs`: window, input, and coordination of update/render. Resize/FramebufferResize handlers recompute a centred letterbox/pillarbox viewport from framebuffer pixels (DPI-correct) so the 1600x1000 world never stretches; a guarded custom clamp enforces the 640x400 minimum client size even where the OpenTK hint is ignored.
+- `Graphics/LetterboxViewport.cs`: pure aspect-ratio viewport math, unit-checked in the self-test for wide/tall/exact/odd framebuffer sizes.
 - `Graphics/Renderer.cs`: VAO/VBO and OpenGL draw calls.
 - `Graphics/Shader.cs`: shader loading/compilation and uniforms.
 - `Graphics/ShapeBatch.cs`: hand-written shape vertex generation.

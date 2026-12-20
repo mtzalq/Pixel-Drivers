@@ -19,6 +19,7 @@ public sealed class MainWindow : GameWindow
     private ShapeBatch _signalBatch = null!;
 
     private Matrix4 _projection = Matrix4.Identity;
+    private bool _clampingWindowSize;
     private readonly Matrix4 _view = Matrix4.Identity;
 
     public MainWindow(GameWindowSettings gameSettings, NativeWindowSettings nativeSettings)
@@ -30,7 +31,9 @@ public sealed class MainWindow : GameWindow
     {
         base.OnLoad();
 
-        GL.ClearColor(Palette.Ground);
+        // Dark bars around the letterboxed scene; the city itself paints
+        // the ground colour inside the viewport.
+        GL.ClearColor(Palette.Housing);
 
         string shaderFolder = Path.Combine(AppContext.BaseDirectory, "Shaders");
         _shader = new Shader(
@@ -48,9 +51,12 @@ public sealed class MainWindow : GameWindow
         _simulation = new TrafficSimulation(_city);
         _signalBatch = new ShapeBatch();
 
-        // The world is drawn in its own pixel coordinates, so the projection is
-        // fixed to the city size and the window simply stretches it.
+        // The world is drawn in its own pixel coordinates with a fixed
+        // 1600x1000 projection. Resizing never stretches it: the GL
+        // viewport is letterboxed/pillarboxed to the world aspect
+        // ratio inside the framebuffer (see ApplyLetterboxViewport).
         _projection = Matrix4.CreateOrthographicOffCenter(0f, City.Width, City.Height, 0f, -1f, 1f);
+        ApplyLetterboxViewport();
 
         BuildCars();
     }
@@ -81,7 +87,12 @@ public sealed class MainWindow : GameWindow
     {
         base.OnRenderFrame(args);
 
+        // Recompute from the framebuffer size every frame so window
+        // resizes and DPI changes (framebuffer != client size) both
+        // stay correct. Clear the full framebuffer first for the bars.
+        GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
         GL.Clear(ClearBufferMask.ColorBufferBit);
+        ApplyLetterboxViewport();
 
         // The static city, one draw call.
         _renderer.Draw(_city.Static, Matrix4.Identity, _view, _projection);
@@ -114,7 +125,46 @@ public sealed class MainWindow : GameWindow
     protected override void OnResize(ResizeEventArgs e)
     {
         base.OnResize(e);
-        GL.Viewport(0, 0, e.Width, e.Height);
+
+        // Custom minimum-size enforcement on top of OpenTK's
+        // MinimumClientSize: some platforms/window managers ignore
+        // the hint, so clamp here as well. The guard flag prevents
+        // the corrective resize from recursing into this handler.
+        if (!_clampingWindowSize &&
+            (e.Width < Program.MinimumClientWidth ||
+             e.Height < Program.MinimumClientHeight))
+        {
+            _clampingWindowSize = true;
+            try
+            {
+                ClientSize = new Vector2i(
+                    Math.Max(e.Width, Program.MinimumClientWidth),
+                    Math.Max(e.Height, Program.MinimumClientHeight));
+            }
+            finally
+            {
+                _clampingWindowSize = false;
+            }
+        }
+
+        ApplyLetterboxViewport();
+    }
+
+    protected override void OnFramebufferResize(FramebufferResizeEventArgs e)
+    {
+        base.OnFramebufferResize(e);
+        ApplyLetterboxViewport();
+    }
+
+    /// <summary>
+    /// Centres the 1600x1000 world in the framebuffer at its own
+    /// aspect ratio; leftover space becomes dark bars, never stretch.
+    /// </summary>
+    private void ApplyLetterboxViewport()
+    {
+        LetterboxViewport viewport = LetterboxViewport.Calculate(
+            FramebufferSize.X, FramebufferSize.Y, City.Width, City.Height);
+        GL.Viewport(viewport.X, viewport.Y, viewport.Width, viewport.Height);
     }
 
     protected override void OnUnload()
