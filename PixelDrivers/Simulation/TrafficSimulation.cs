@@ -35,7 +35,7 @@ public sealed class TrafficSimulation
         ApproachGeometry.StopCentreBeforeRoad + City.RoadWidth + Car.Length * 0.5f;
 
     // Spawn/despawn this far beyond the visible rect edge, so a car
-    // body (58 px) is fully off-screen when it appears/disappears.
+    // body (72 px) is fully off-screen when it appears/disappears.
     private const float OffScreenMargin = 90f;
     private const int MaximumCars = 44;
     private const float MaxSubstep = 1f / 120f;

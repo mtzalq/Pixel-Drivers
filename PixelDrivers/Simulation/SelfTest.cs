@@ -220,9 +220,16 @@ public static class SelfTest
                  new Vector2(13.5f, 23f)) &&
             Near(Transforms.Apply(
                     Car.ModelAt(new Vector2(100, 200), 0f), new Vector2(0.5f, 0)),
-                 new Vector2(129, 200)) &&
+                 new Vector2(100 + Car.Length * 0.5f, 200)) &&
             city.BuildingInstances.Any(b => b.HasRoofDetail && b.ReflectRoof) &&
-            city.BuildingInstances.Any(b => b.HasRoofDetail && !b.ReflectRoof);
+            city.BuildingInstances.Any(b => b.HasRoofDetail && !b.ReflectRoof) &&
+            // Layer 09: bigger car still fits its 70 px lane with
+            // clearance to centreline and curb, and the detailed mesh
+            // (wheels/glass/lights/mirrors/seams) is actually built.
+            Car.Length == 72f && Car.Width == 50f && Car.BodyWidth == 38f &&
+            Car.Width < City.RoadWidth * 0.5f &&
+            Palette.Cars.Length >= 10 &&
+            Car.BuildMesh(Palette.Cars[0]).VertexCount > 300;
 
         detail =
             $"bresenham={bresenham.Count} dda={dda.Count} circleR8={circle.Count} " +

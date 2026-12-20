@@ -3,8 +3,8 @@
 | Lecture | Topic | Project use |
 |---|---|---|
 | 1 | Computer graphics introduction | Report background |
-| 2 | Primitives, DDA, Bresenham line | All five primitives in scene; `DrawLineBresenham` mast arms/building outlines/curb arcs, `DrawLineDdaPoints` dotted guidance as round `Points`, sidewalk joints as `Lines` |
-| 3 | Midpoint/Bresenham circle | `DrawCircleMidpointFan` signal lamps (TriangleFan), `DrawCircleMidpoint` wheels/post/rounded corners, backplate `LineLoop` outline from midpoint arcs |
+| 2 | Primitives, DDA, Bresenham line | All five primitives in scene; `DrawLineBresenham` mast arms/building outlines/roof seams/car door seams/curb arcs, `DrawLineDdaPoints` dotted guidance as round `Points`, sidewalk joints as `Lines` |
+| 3 | Midpoint/Bresenham circle | `DrawCircleMidpointFan` signal lamps (TriangleFan), `DrawCircleMidpoint` wheels/tree canopies/post/rounded corners, backplate `LineLoop` outline from midpoint arcs |
 | 4 | Midpoint ellipse | `DrawEllipseMidpointFan` car cast shadows (TriangleFan); cloud shadow later reuses it |
 | 5 | Polygon fill | Roads, buildings, cars, filled shapes |
 | 6 | Transformations and matrices | `Graphics/Transforms.cs`: car scale/rotate/translate, shadow ShearX(0.22), building non-uniform scale, reflected roof plant (det -1); matrices applied in vertex shader, row-vector order Scale*Shear/Reflect*Rotate*Translate |

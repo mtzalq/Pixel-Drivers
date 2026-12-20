@@ -184,11 +184,11 @@ public sealed class MainWindow : GameWindow
     private static ShapeBatch BuildRoofMesh()
     {
         var mesh = new ShapeBatch();
-        mesh.AddRect(0.08f, -0.30f, 0.38f, -0.05f, Palette.Curb); // HVAC unit
+        mesh.AddRect(0.10f, -0.28f, 0.34f, -0.08f, Palette.RoofDetail); // HVAC unit
         mesh.DrawLineBresenham(new Vector2(-0.38f, 0.28f),
-            new Vector2(0.20f, 0.28f), 3f, Palette.Curb, pixelsPerUnit: 100f);
+            new Vector2(0.20f, 0.28f), 2.4f, Palette.RoofDetail, pixelsPerUnit: 100f);
         mesh.DrawCircleMidpoint(new Vector2(-0.28f, 0.12f), 0.09f,
-            Palette.Curb, pixelsPerUnit: 100f); // vent
+            Palette.RoofDetail, pixelsPerUnit: 100f); // vent
         return mesh;
     }
 

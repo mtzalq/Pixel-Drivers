@@ -60,3 +60,15 @@ Pixel-Drivers/
 Input → simulation update with `deltaTime` → build shape batches → send matrices → draw each batch with its primitive type.
 
 `City`/`Intersection` define the scalable layout, `Simulation` owns traffic behavior, `Graphics` knows how to draw, and `MainWindow` coordinates them. Adding a road is configuration plus network construction, not a rewrite of car logic. Do not add an engine or ECS layer.
+
+## Layer 09 vehicle/city visuals
+
+`Scene/Car.cs` owns the 72x38 body / 48 px footprint and the detailed
+top-down mesh (outline, tapered body, glasshouse, lights, mirrors,
+midpoint-circle wheels, Bresenham door seams); simulation spacing
+derives from `Car.Length`/`Car.Width`. `Scene/City.cs` adds segmented
+tyre tracks/asphalt patches, parapet/inset roofs with seams/skylights/
+entrances, and absolute-grid seeded grass/trees clear of buildings,
+so the resize extension stays consistent. `Scene/Palette.cs` holds
+the muted building hues and 10 car paints. No new files, textures,
+or simulation rules.

@@ -42,6 +42,54 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
+## Layer 09 vehicle/city visuals awaiting Wenza test
+
+- `feature/09-vehicle-city-visuals` from layer 08, not merged. Wenza
+  asked for bigger, better cars and initial inspiration from famous
+  2D games for cars/roads/buildings, to develop later. References
+  studied for principles only (no copied assets/textures): Mini
+  Motorways (saturated flat colour, rounded forms, negative space),
+  Mini Metro (shape reads in a still frame), Pocket City (district
+  colour, parks, building identity), GTA 1/2 (cars large in lane,
+  dark glass, clear front, parapet roofs), Hotline Miami (dark
+  outline/glass contrast; neon avoided), Cities: Skylines (road
+  hierarchy, trees/sidewalks as scale cues; realism detail avoided).
+  Sources: https://dinopoloclub.com/press/mini-motorways/ ,
+  https://vectree.io/c/minimetro ,
+  https://kotaku.com/pocket-city-is-a-damn-fine-city-building-game-1828075635 ,
+  https://www.shamusyoung.com/twentysidedtale/?p=43083 ,
+  https://en.wikipedia.org/wiki/Hotline_Miami ,
+  https://www.paradoxinteractive.com:443/games/cities-skylines-ii/features/traffic-ai
+- Cars: 58x32 nominal (about 46 across protruding wheels) ->
+  72 long x 38 body / 50 footprint including wheels/mirrors, inside
+  the unchanged 70 px lane. Tapered nose, dark outline, dark
+  glasshouse with body-colour roof, windscreen/rear/side glass,
+  bonnet/boot panels, tucked midpoint-circle wheels with hubs,
+  mirrors, headlights/tail lights/bumpers, Bresenham door seams and
+  handles, 10 paint colours, sheared midpoint-ellipse shadow kept.
+  Simulation spacing/spawn/stop/clearance derive from Car.Length/
+  Width, so queues and intersection occupancy use the bigger car.
+- City: blue-grey asphalt with low-contrast tyre tracks and repair
+  patches segmented around intersections, softened markings;
+  buildings get parapet rim + inset roof slab in muted varied hues
+  (terracotta/sage/slate/sand/brick/concrete), roof seams, sparse
+  skylights, entrance door+canopy facing the nearest street edge,
+  reflected roof plant kept; seeded grass parcels and two-tone
+  grass parcels under buildings plus midpoint-circle trees on the absolute grid, clear of buildings,
+  so resize extension matches the core. Signal association,
+  per-approach consistency, and Layer 08 primitives/algorithms/
+  transforms are preserved.
+- Plan shift: 09 is visuals; controls move to 10, pedestrians/cloud
+  11, HUD/Rush Hour 12, turning 13 if time, final integration 14.
+- Verified 2026-12-20: build 0 warnings/0 errors; self-test PASS
+  1x1/2x2/3x2/4x2/3x3, minimum bumper gap 14.0-16.0 px, 0 overlap,
+  0 red crossings, 0 stopped-in-box, 0 conflicts; graphics line
+  primitives=5/5. Xvfb screenshots 1x1/2x2/3x2/4x2, segment zoom,
+  resize 1920x800/900x1300 inspected: cars larger and directional,
+  queues fit lanes/segments, city fills frame undistorted.
+- If Wenza rejects this layer, return to
+  `feature/08-graphics-foundation`; `main` unchanged.
+
 ## Layer 08 Graphics Foundation awaiting Wenza test
 
 - `feature/08-graphics-foundation` from layer 07 (`006ab43`), not merged.

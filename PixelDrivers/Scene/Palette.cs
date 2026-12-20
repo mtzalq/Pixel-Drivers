@@ -2,37 +2,79 @@ using OpenTK.Mathematics;
 
 namespace PixelDrivers.Scene;
 
-/// <summary>Every colour in the scene lives here, so the whole city can be re-tinted from one file.</summary>
+/// <summary>
+/// Every colour in the scene lives here, so the whole city can be
+/// re-tinted from one file.
+///
+/// Layer 09 palette, following top-down city-game readability: calm
+/// warm ground, slightly blue-grey asphalt so saturated cars pop,
+/// softened markings, and varied but muted building roofs. Contrast
+/// is spent on vehicles and signals, not on background detail.
+/// </summary>
 public static class Palette
 {
-    public static readonly Color4 Ground     = Rgb(228, 224, 214);
-    public static readonly Color4 Block      = Rgb(218, 213, 201);
-    public static readonly Color4 Sidewalk   = Rgb(196, 188, 172);
-    public static readonly Color4 Curb       = Rgb(156, 148, 132);
-    public static readonly Color4 Road       = Rgb(60, 64, 72);
-    public static readonly Color4 Line       = Rgb(238, 238, 231);
-    public static readonly Color4 CenterLine = Rgb(232, 179, 61);
+    public static readonly Color4 Ground     = Rgb(231, 225, 211);
+    public static readonly Color4 Block      = Rgb(221, 214, 198);
+    public static readonly Color4 Grass      = Rgb(178, 196, 158);
+    public static readonly Color4 GrassDark  = Rgb(154, 178, 138);
+    public static readonly Color4 Tree       = Rgb(96, 142, 96);
+    public static readonly Color4 TreeLight  = Rgb(124, 168, 112);
+    public static readonly Color4 TreeTrunk  = Rgb(112, 88, 66);
+    public static readonly Color4 Sidewalk   = Rgb(204, 196, 180);
+    public static readonly Color4 Curb       = Rgb(158, 149, 132);
+    public static readonly Color4 Road       = Rgb(52, 58, 68);
+    public static readonly Color4 RoadPatch  = new(38 / 255f, 43 / 255f, 52 / 255f, 0.16f);
+    public static readonly Color4 TyreTrack  = new(30 / 255f, 34 / 255f, 42 / 255f, 0.13f);
+    public static readonly Color4 Line       = Rgb(232, 232, 222);
+    public static readonly Color4 CenterLine = Rgb(236, 184, 64);
     public static readonly Color4 Red        = Rgb(214, 72, 60);
     public static readonly Color4 Yellow     = Rgb(240, 182, 68);
     public static readonly Color4 Green      = Rgb(64, 166, 106);
     public static readonly Color4 LightOff   = Rgb(84, 88, 96);
-    public static readonly Color4 Housing    = Rgb(44, 47, 53);
+    public static readonly Color4 Housing    = Rgb(40, 44, 52);
     public static readonly Color4 Shadow     = Rgb(34, 36, 41);
     public static readonly Color4 CastShadow = new(34 / 255f, 36 / 255f, 41 / 255f, 0.20f);
-    public static readonly Color4 SidewalkJoint = Rgb(178, 169, 152);
-    public static readonly Color4 Wheel      = Rgb(36, 38, 43);
-    public static readonly Color4 Glass      = Rgb(214, 228, 236);
-    public static readonly Color4 GlassBack  = Rgb(178, 198, 210);
+    public static readonly Color4 SidewalkJoint = Rgb(184, 175, 158);
+    public static readonly Color4 Wheel      = Rgb(30, 32, 38);
+    public static readonly Color4 WheelHub   = Rgb(150, 156, 164);
+    public static readonly Color4 CarOutline = Rgb(28, 30, 36);
+    public static readonly Color4 Glass      = Rgb(176, 208, 224);
+    public static readonly Color4 GlassBack  = Rgb(132, 168, 188);
+    public static readonly Color4 GlassDark  = Rgb(44, 62, 78);
+    public static readonly Color4 Headlight  = Rgb(255, 238, 178);
+    public static readonly Color4 TailLight  = Rgb(196, 44, 44);
+    public static readonly Color4 RoofEdge   = Rgb(146, 136, 120);
+    public static readonly Color4 RoofDetail = Rgb(168, 158, 142);
+    public static readonly Color4 Window     = Rgb(150, 178, 192);
+    public static readonly Color4 Door       = Rgb(84, 72, 60);
+    public static readonly Color4 Canopy     = Rgb(120, 104, 88);
 
+    /// <summary>Muted roof colours: terracotta, sage, slate, cream, rose, sand.</summary>
     public static readonly Color4[] Buildings =
     {
-        Rgb(214, 195, 168), Rgb(198, 177, 150), Rgb(207, 189, 163), Rgb(186, 168, 144)
+        Rgb(192, 133, 82), Rgb(147, 164, 135), Rgb(122, 134, 148),
+        Rgb(214, 190, 150), Rgb(176, 113, 92), Rgb(207, 200, 184),
+        Rgb(164, 176, 152), Rgb(190, 160, 140)
     };
 
+    /// <summary>Inner roof slab tints paired loosely with Buildings.</summary>
+    public static readonly Color4[] BuildingRoofs =
+    {
+        Rgb(206, 150, 102), Rgb(164, 182, 152), Rgb(142, 154, 168),
+        Rgb(226, 206, 170), Rgb(192, 132, 112), Rgb(220, 212, 196),
+        Rgb(182, 194, 170), Rgb(206, 180, 160)
+    };
+
+    /// <summary>
+    /// Vehicle paint: saturated enough to read at a glance on asphalt,
+    /// including light neutrals that still separate via the dark outline.
+    /// </summary>
     public static readonly Color4[] Cars =
     {
-        Rgb(200, 74, 62), Rgb(52, 106, 170), Rgb(234, 178, 64), Rgb(92, 160, 110),
-        Rgb(152, 94, 172), Rgb(228, 124, 80), Rgb(64, 142, 152)
+        Rgb(204, 64, 54), Rgb(44, 102, 178), Rgb(242, 184, 52),
+        Rgb(70, 158, 96), Rgb(140, 84, 178), Rgb(238, 122, 66),
+        Rgb(36, 150, 160), Rgb(238, 238, 240), Rgb(96, 108, 124),
+        Rgb(196, 84, 122)
     };
 
     private static Color4 Rgb(int r, int g, int b)

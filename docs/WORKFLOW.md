@@ -55,10 +55,11 @@ baseline + configurable intersections + single-intersection traffic = main
 | 6 | `feature/06-consistent-road-markings` | Lane-half signal faces aligned with lane arrow/stop line; generative per-approach arrows/markings with consistency counts in self-test | Implemented from layer 5; awaiting Wenza test, not merged |
 | 7 | `feature/07-intersection-visual-polish` | Responsive fill-window city extension, compact signal strips, compressed shared approach geometry, segmented curbs, centred-grid buildings | Implemented from layer 6; awaiting Wenza test, not merged |
 | 8 | `feature/08-graphics-foundation` | Five primitives, lecture raster algorithms, shear/reflection transforms | Implemented from layer 7; awaiting Wenza test, not merged |
+| 9 | `feature/09-vehicle-city-visuals` | Bigger detailed cars, asphalt detail, parapet roofs/entrances, grass/trees inspired by top-down 2D games | Implemented from layer 8; awaiting Wenza test, not merged |
 
 ### Layer rules
 
-- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/09-<short-name>`) so branch lists sort in layer order, documentation-only work
+- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/10-<short-name>`) so branch lists sort in layer order, documentation-only work
   `docs/<short-name>`, fixes `fix/<short-name>`, and compatibility trials
   `integration/<combination>`.
 - Start a dependent layer from the latest accepted layer it needs. For

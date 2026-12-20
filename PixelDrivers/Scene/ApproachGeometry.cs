@@ -27,7 +27,7 @@ public static class ApproachGeometry
 
     /// <summary>Route stop distance is measured at the car centre.</summary>
     public const float StopCentreBeforeRoad =
-        StoppedBumperBeforeEdge + Car.Length * 0.5f; // 91
+        StoppedBumperBeforeEdge + Car.Length * 0.5f; // 98 with the 72 px Layer 09 car
 
     public const float FaceCentreBeforeEdge = 74f;
     public const float FaceSpan = 56f;
