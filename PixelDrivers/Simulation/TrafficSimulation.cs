@@ -3,23 +3,30 @@ using PixelDrivers.Scene;
 namespace PixelDrivers.Simulation;
 
 /// <summary>
-/// Owns the cars for the single-intersection scene and advances them along
-/// four straight right-hand routes.
+/// Owns the cars for the configured city and advances them along straight
+/// right-hand routes.
 ///
-/// This step includes real acceleration and braking, stopping for signals,
-/// same-lane queueing behind a leader, and safe entry spawning. Turning,
+/// This includes real acceleration and braking, stopping for signals,
+/// same-lane queueing behind a leader, don't-block-the-box exit checks for
+/// multi-intersection layouts, and safe entry spawning. Turning,
 /// pedestrians, and the HUD are later steps.
 /// </summary>
 public sealed class TrafficSimulation
 {
-    private const int TargetCarCount = 14;
-    private const float SpawnInterval = 1.0f;
+    // Traffic demand scales with the number of entry routes, capped so a
+    // dense layout remains a readable simulation rather than a gridlock demo.
+    private readonly int _targetCarCount;
+    private readonly float _spawnInterval;
     private const float Acceleration = 55f;          // px/s^2
     private const float MaximumBraking = 140f;       // px/s^2
     private const float ComfortableBraking = 90f;    // px/s^2, braking-curve shape
     private const float StoppedBumperGap = 16f;      // visible gap in a queue
     private const float MinimumCentreGap = Car.Length + 14f;
     private const float SpawnClearDistance = Car.Length + 47f;
+    // Centre distance from a stop point until the rear bumper has cleared
+    // the far side of the intersecting road: 107 px to the road, 140 px
+    // across it, plus half the car length.
+    private const float IntersectionClearanceDistance = 107f + City.RoadWidth + Car.Length * 0.5f;
     private const float MaxSubstep = 1f / 120f;
 
     private readonly TrafficNetwork _network;
@@ -32,6 +39,8 @@ public sealed class TrafficSimulation
     public TrafficSimulation(City city)
     {
         _network = new TrafficNetwork(city);
+        _targetCarCount = Math.Clamp(_network.StraightRoutes.Count * 3, 14, 36);
+        _spawnInterval = _network.StraightRoutes.Count > 4 ? 0.6f : 1.0f;
         BuildInitialCars();
     }
 
@@ -75,7 +84,7 @@ public sealed class TrafficSimulation
         }
 
         var previousDistance = _cars.ToDictionary(car => car, car => car.Distance);
-        var committedOnYellow = _cars.ToDictionary(car => car, IsCommittedOnYellow);
+        var committedOnYellow = _cars.ToDictionary(car => car, car => IsCommittedOnYellow(car, leaders[car]));
         var proposedDistance = new Dictionary<Car, float>();
 
         foreach (Car car in _cars)
@@ -95,7 +104,7 @@ public sealed class TrafficSimulation
             foreach (Car car in group.OrderByDescending(car => previousDistance[car]))
             {
                 float next = proposedDistance[car];
-                next = ApplySignalLimit(car, previousDistance[car], next, committedOnYellow[car]);
+                next = ApplySignalLimit(car, leader, previousDistance[car], next, committedOnYellow[car]);
 
                 if (leader is not null)
                 {
@@ -117,10 +126,10 @@ public sealed class TrafficSimulation
         TotalDespawned += before - _cars.Count;
 
         _spawnTimer -= deltaTime;
-        if (_cars.Count < TargetCarCount && _spawnTimer <= 0f)
+        if (_cars.Count < _targetCarCount && _spawnTimer <= 0f)
         {
             TrySpawnCar();
-            _spawnTimer = SpawnInterval;
+            _spawnTimer = _spawnInterval;
         }
     }
 
@@ -129,7 +138,10 @@ public sealed class TrafficSimulation
         float target = car.CruiseSpeed;
 
         SignalStop? stop = NextStop(car);
-        if (stop is not null && !IsGreen(car, stop.Value) && !committedOnYellow)
+        if (stop is not null &&
+            ((!IsGreen(car, stop.Value) && !committedOnYellow) ||
+             IsExitBlocked(car, leader, stop.Value) ||
+             IsIntersectionOccupied(car, stop.Value)))
         {
             float remaining = Math.Max(stop.Value.Distance - car.Distance, 0f);
             float signalLimit = remaining < 2f
@@ -183,10 +195,11 @@ public sealed class TrafficSimulation
     /// comfortably before the line. The following all-red interval gives it
     /// time to clear before cross traffic gets green.
     /// </summary>
-    private bool IsCommittedOnYellow(Car car)
+    private bool IsCommittedOnYellow(Car car, Car? leader)
     {
         SignalStop? stop = NextStop(car);
-        if (stop is null)
+        if (stop is null || IsExitBlocked(car, leader, stop.Value) ||
+            IsIntersectionOccupied(car, stop.Value))
             return false;
         if (!IsYellow(car, stop.Value))
             return false;
@@ -206,14 +219,59 @@ public sealed class TrafficSimulation
                remaining <= Math.Max(car.Speed, 1f) * Math.Max(yellowRemaining, 0f);
     }
 
-    private float ApplySignalLimit(Car car, float previous, float next, bool committedOnYellow)
+    /// <summary>
+    /// Don't block the box: do not enter an intersection unless the leader
+    /// has left enough room beyond it for this car to clear completely.
+    /// This matters when queues spill back between nearby intersections.
+    /// </summary>
+    private static bool IsExitBlocked(Car car, Car? leader, SignalStop stop)
+    {
+        // At the last intersection on a route there is no downstream
+        // signal queue to spill back into the box.
+        bool hasDownstreamStop = car.Route.SignalStops.Any(
+            other => other.Distance > stop.Distance);
+        if (!hasDownstreamStop || leader is null || leader.Distance <= stop.Distance)
+            return false;
+
+        float requiredLeaderDistance =
+            stop.Distance + IntersectionClearanceDistance + MinimumCentreGap;
+        // Do not rely on the leader's current speed: it may brake for the
+        // next intersection and stop with this car still in the box.
+        return leader.Distance < requiredLeaderDistance;
+    }
+
+    /// <summary>
+    /// Intersection reservation: even on green, do not enter while a
+    /// perpendicular car body is still clearing the box. This protects
+    /// short blocks in dense layouts, where a car stopping for the next
+    /// signal can otherwise remain across the previous intersection.
+    /// </summary>
+    private bool IsIntersectionOccupied(Car car, SignalStop stop)
+    {
+        Intersection intersection = stop.Intersection;
+        float x0 = intersection.VerticalRoad.X0 - Car.Width * 0.5f;
+        float x1 = intersection.VerticalRoad.X1 + Car.Width * 0.5f;
+        float y0 = intersection.HorizontalRoad.Y0 - Car.Width * 0.5f;
+        float y1 = intersection.HorizontalRoad.Y1 + Car.Width * 0.5f;
+
+        return _cars.Any(other =>
+            other != car &&
+            other.Route.IsEastWest != car.Route.IsEastWest &&
+            other.Position.X > x0 && other.Position.X < x1 &&
+            other.Position.Y > y0 && other.Position.Y < y1);
+    }
+
+    private float ApplySignalLimit(
+        Car car, Car? leader, float previous, float next, bool committedOnYellow)
     {
         if (committedOnYellow)
             return next;
 
         foreach (SignalStop stop in car.Route.SignalStops)
         {
-            if (previous < stop.Distance && next > stop.Distance && !IsGreen(car, stop))
+            if (previous < stop.Distance && next > stop.Distance &&
+                (!IsGreen(car, stop) || IsExitBlocked(car, leader, stop) ||
+                 IsIntersectionOccupied(car, stop)))
             {
                 car.Speed = 0f;
                 return stop.Distance;
@@ -225,24 +283,36 @@ public sealed class TrafficSimulation
 
     private void BuildInitialCars()
     {
-        // Deterministic placements: east-west starts on green while the
-        // north-south approaches brake into visible queues, then discharge.
-        // Route order is east, west, south, north.
-        (int Route, float Distance, float CruiseSpeed)[] placements =
-        {
-            (0, 120f, 92f), (0, 430f, 84f), (0, 760f, 96f), (0, 1120f, 88f),
-            (1, 180f, 90f), (1, 470f, 82f), (1, 1010f, 94f), (1, 1300f, 86f),
-            (2, 70f, 88f), (2, 210f, 84f), (2, 720f, 92f),
-            (3, 80f, 86f), (3, 220f, 90f), (3, 730f, 84f)
-        };
-
-        foreach (var (routeIndex, distance, cruiseSpeed) in placements)
+        // Deterministic placements spread over every configured route, not
+        // just the first intersection. Each route starts with a car before
+        // its first stop (plus a queued follower where space allows) and a
+        // car already clear beyond its last intersection.
+        for (int routeIndex = 0; routeIndex < _network.StraightRoutes.Count; routeIndex++)
         {
             Route route = _network.StraightRoutes[routeIndex];
-            _cars.Add(new Car(route, distance, cruiseSpeed, NextColour()));
+            float firstStop = route.SignalStops[0].Distance;
+            float lastStop = route.SignalStops[^1].Distance;
+            float beforeStop = Math.Max(70f, firstStop - 190f);
+            var candidates = new List<float> { beforeStop };
+
+            float queuedFollower = beforeStop - 170f;
+            if (queuedFollower >= 70f)
+                candidates.Add(queuedFollower);
+
+            float beyondLastIntersection = Math.Min(
+                route.Length - 140f,
+                lastStop + IntersectionClearanceDistance + 60f);
+            if (candidates.All(distance => Math.Abs(distance - beyondLastIntersection) > 90f))
+                candidates.Add(beyondLastIntersection);
+
+            foreach (float distance in candidates.OrderBy(distance => distance))
+            {
+                float cruiseSpeed = 82f + ((routeIndex + _cars.Count) % 5) * 4f;
+                _cars.Add(new Car(route, distance, cruiseSpeed, NextColour()));
+            }
         }
 
-        _nextRouteIndex = placements.Length % _network.StraightRoutes.Count;
+        _nextRouteIndex = _cars.Count % _network.StraightRoutes.Count;
     }
 
     private void TrySpawnCar()

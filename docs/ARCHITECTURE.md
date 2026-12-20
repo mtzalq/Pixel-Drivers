@@ -22,6 +22,7 @@ Pixel-Drivers/
    ├─ Scene/
    │  ├─ City.cs
    │  ├─ Intersection.cs
+│  ├─ SignalHeadRenderer.cs
    │  ├─ Car.cs
    │  ├─ SignalClock.cs
    │  ├─ Palette.cs
@@ -42,9 +43,10 @@ Pixel-Drivers/
 - `Graphics/ShapeBatch.cs`: hand-written shape vertex generation.
 - `Scene/City.cs`: configurable road lists; generates blocks/buildings and one `Intersection` per horizontal/vertical road pair.
 - `Scene/Intersection.cs`: one crossing and its independent `SignalClock`.
+- `Scene/SignalHeadRenderer.cs`: draws one approach signal per lane on the right-hand curb before its stop line; housing axis follows travel direction, green is nearest the intersection, and a connector arm links the head to its stop line.
 - `Simulation/TrafficNetwork.cs`: builds right-hand straight routes from the configured city; each route carries one stop point per intersection passed.
-- `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping, same-lane queueing, safe spawning/despawning, and signal-clock updates.
-- `Simulation/SelfTest.cs`: headless ten-minute logic soak test.
+- `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping, same-lane queueing, don't-block-the-box exit checks, intersection-occupancy reservation, safe spawning/despawning, and signal-clock updates. Traffic demand and initial cars scale across configured routes.
+- `Simulation/SelfTest.cs`: headless logic soak tests for 1x1, 2x2, 3x2, and 3x3 layouts, including geometric conflict checks.
 - `Scene/Car.cs`: route distance/speed state and model matrix; mesh drawing only.
 - `Shaders/basic.vert`: `Projection × View × Model` transformation.
 - `Shaders/basic.frag`: fragment color from vertex color.

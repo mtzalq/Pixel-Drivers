@@ -30,3 +30,5 @@ Anything not listed here is a proposal, not a decision.
 | D-24 | Signal timing includes an all-red clearance interval after yellow for each axis |
 | D-25 | Wenza visually tested and accepted `feature/single-intersection-traffic`; it is adopted into `main` while its layer branch remains preserved |
 | D-26 | Use a layered, composable branch workflow: preserve `baseline/original`; develop and test each feature layer on its own branch; merge accepted layers into the complete runnable `main`; branch dependent layers from prior layers; keep layer branches as snapshots; combine selected layers only on an integration branch with compatibility tests |
+| D-27 | Signal heads use a top-down approach convention: right-hand curb before the stop line, housing axis parallel to travel, green lamp nearest the intersection, and a connector arm to that approach's stop line; adoption of the signal-clarity layer still requires Wenza's test |
+| D-28 | Scaling is verified for the tested 1x1, 2x2, 3x2, and 3x3 layouts only; denser or closer layouts require new compatibility/queue-spillback tests and are not claimed to scale without limit |

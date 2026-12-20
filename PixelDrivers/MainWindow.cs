@@ -87,7 +87,7 @@ public sealed class MainWindow : GameWindow
         _renderer.Draw(_city.Static, Matrix4.Identity, _view, _projection);
 
         // Traffic lights, rebuilt each frame because their colours change.
-        BuildSignalHeads();
+        SignalHeadRenderer.Build(_signalBatch, _simulation.Intersections);
         _renderer.Draw(_signalBatch, Matrix4.Identity, _view, _projection);
 
         // Cars: one shared mesh, one model matrix each.
@@ -107,40 +107,6 @@ public sealed class MainWindow : GameWindow
             if (Palette.Cars[i] == colour) return i;
         }
         return 0;
-    }
-
-    private void BuildSignalHeads()
-    {
-        _signalBatch.Clear();
-
-        foreach (Intersection intersection in _simulation.Intersections)
-        {
-            var (xa, xb) = intersection.VerticalRoad;
-            var (ya, yb) = intersection.HorizontalRoad;
-            SignalClock signals = intersection.Signals;
-
-            int eastWest = signals.EastWestGreen ? 2 : (signals.EastWestYellow ? 1 : 0);
-            int northSouth = signals.NorthSouthGreen ? 2 : (signals.NorthSouthYellow ? 1 : 0);
-
-            // One clear head beside each approach lane.
-            AddSignalHead(xa - 80f, yb + 34f, eastWest);   // eastbound approach
-            AddSignalHead(xb + 80f, ya - 34f, eastWest);   // westbound approach
-            AddSignalHead(xa - 34f, ya - 80f, northSouth); // southbound approach
-            AddSignalHead(xb + 34f, yb + 80f, northSouth); // northbound approach
-        }
-    }
-
-    private void AddSignalHead(float cx, float cy, int state)
-    {
-        _signalBatch.AddRoundedRect(cx - 13f, cy - 34f, cx + 13f, cy + 34f, 7f, Palette.Housing);
-
-        Color4 red = state == 0 ? Palette.Red : Palette.LightOff;
-        Color4 yellow = state == 1 ? Palette.Yellow : Palette.LightOff;
-        Color4 green = state == 2 ? Palette.Green : Palette.LightOff;
-
-        _signalBatch.AddCircle(new Vector2(cx, cy - 21f), 8f, 14, red);
-        _signalBatch.AddCircle(new Vector2(cx, cy), 8f, 14, yellow);
-        _signalBatch.AddCircle(new Vector2(cx, cy + 21f), 8f, 14, green);
     }
 
     protected override void OnResize(ResizeEventArgs e)

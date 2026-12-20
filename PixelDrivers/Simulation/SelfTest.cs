@@ -3,17 +3,99 @@ using PixelDrivers.Scene;
 namespace PixelDrivers.Simulation;
 
 /// <summary>
-/// Headless logic soak test: dotnet run --project PixelDrivers -- --self-test
-/// Runs ten simulated minutes and checks queue gaps, red-light behaviour,
-/// cross-traffic conflict points, queue formation/discharge, and spawning.
+/// Headless logic soak tests: dotnet run --project PixelDrivers -- --self-test
+///
+/// Runs the default one-intersection layout, Wenza's 2x2 layout, and denser
+/// 3x2 and 3x3 layouts. Each layout checks queue gaps, red-light behaviour,
+/// geometric car overlap/conflicts, queue formation/discharge, and
+/// spawn/despawn. This verifies scaling for the tested layouts; it does not
+/// claim that arbitrarily dense road spacing will remain readable or free
+/// of queue spillback.
 /// </summary>
 public static class SelfTest
 {
+    private sealed record Layout(string Name, City City, int SimulatedSeconds);
+
+    private sealed record Result(
+        Layout Layout,
+        int Routes,
+        int Intersections,
+        int MaxCars,
+        float MinimumBumperGap,
+        int OverlapViolations,
+        int RedCrossings,
+        int YellowCrossings,
+        int ConflictViolations,
+        int QueueObservations,
+        int DischargedCars,
+        int Spawned,
+        int Despawned)
+    {
+        public bool Passed =>
+            OverlapViolations == 0 &&
+            RedCrossings == 0 &&
+            ConflictViolations == 0 &&
+            QueueObservations > 0 &&
+            DischargedCars > 0 &&
+            Spawned > 0 &&
+            Despawned > 0;
+    }
+
     public static int Run()
     {
-        var simulation = new TrafficSimulation(new City());
+        var layouts = new[]
+        {
+            new Layout("default-1x1", new City(), 600),
+            new Layout(
+                "wenza-2x2",
+                new City(
+                    new[] { (420f, 560f), (1040f, 1180f) },
+                    new[] { (280f, 420f), (660f, 800f) }),
+                600),
+            new Layout(
+                "dense-3x2",
+                new City(
+                    new[] { (300f, 440f), (730f, 870f), (1160f, 1300f) },
+                    new[] { (280f, 420f), (660f, 800f) }),
+                300),
+            new Layout(
+                "dense-3x3",
+                new City(
+                    new[] { (300f, 440f), (730f, 870f), (1160f, 1300f) },
+                    new[] { (180f, 320f), (430f, 570f), (680f, 820f) }),
+                300)
+        };
+
+        bool allPassed = true;
+        foreach (Layout layout in layouts)
+        {
+            Result result = RunLayout(layout);
+            allPassed &= result.Passed;
+            Console.WriteLine(
+                $"SELF-TEST {layout.Name} {(result.Passed ? "PASS" : "FAIL")} " +
+                $"simulated={layout.SimulatedSeconds}s routes={result.Routes} " +
+                $"intersections={result.Intersections} maxCars={result.MaxCars}");
+            Console.WriteLine(
+                $"  minimumBumperGap={result.MinimumBumperGap:0.0}px " +
+                $"overlapViolations={result.OverlapViolations} " +
+                $"redCrossings={result.RedCrossings} " +
+                $"yellowCommittedCrossings={result.YellowCrossings} " +
+                $"conflictViolations={result.ConflictViolations}");
+            Console.WriteLine(
+                $"  queueObservations={result.QueueObservations} " +
+                $"dischargedCars={result.DischargedCars} " +
+                $"spawned={result.Spawned} despawned={result.Despawned}");
+        }
+
+        Console.WriteLine($"SELF-TEST {(allPassed ? "PASS" : "FAIL")}");
+        return allPassed ? 0 : 1;
+    }
+
+    private static Result RunLayout(Layout layout)
+    {
+        var simulation = new TrafficSimulation(layout.City);
         const float deltaTime = 1f / 60f;
-        const int frames = 10 * 60 * 60;
+        int frames = layout.SimulatedSeconds * 60;
 
         int overlapViolations = 0;
         int redCrossings = 0;
@@ -27,28 +109,16 @@ public static class SelfTest
         var wasStoppedInQueue = new HashSet<Car>();
         var countedDischarge = new HashSet<Car>();
 
-        // Actual lane-crossing points, as route distances for each heading.
-        // East y=535 crosses south x=765 then north x=835.
-        // West y=465 crosses north x=835 then south x=765.
-        // South x=765 crosses west y=465 then east y=535.
-        // North x=835 crosses east y=535 then west y=465.
-        var conflictPoints = new[]
-        {
-            (Heading.East, 825f, Heading.South, 525f),
-            (Heading.East, 895f, Heading.North, 525f),
-            (Heading.West, 825f, Heading.North, 595f),
-            (Heading.West, 895f, Heading.South, 595f)
-        };
-        const float conflictHalfExtent = Car.Length * 0.5f + Car.Width * 0.5f;
-
         for (int frame = 0; frame < frames; frame++)
         {
             var before = simulation.Cars.ToDictionary(car => car, car => car.Distance);
-            SignalClock signals = simulation.Intersections[0].Signals;
-            bool eastWestGreen = signals.EastWestGreen;
-            bool eastWestYellow = signals.EastWestYellow;
-            bool northSouthGreen = signals.NorthSouthGreen;
-            bool northSouthYellow = signals.NorthSouthYellow;
+            var signalStates = simulation.Intersections.ToDictionary(
+                intersection => intersection,
+                intersection => (
+                    intersection.Signals.EastWestGreen,
+                    intersection.Signals.EastWestYellow,
+                    intersection.Signals.NorthSouthGreen,
+                    intersection.Signals.NorthSouthYellow));
 
             simulation.Update(deltaTime);
             maxCars = Math.Max(maxCars, simulation.Cars.Count);
@@ -60,13 +130,14 @@ public static class SelfTest
 
                 foreach (SignalStop stop in car.Route.SignalStops)
                 {
-                    if (previous < stop.Distance && car.Distance >= stop.Distance)
-                    {
-                        bool green = car.Route.IsEastWest ? eastWestGreen : northSouthGreen;
-                        bool yellow = car.Route.IsEastWest ? eastWestYellow : northSouthYellow;
-                        if (yellow) yellowCrossings++;
-                        else if (!green) redCrossings++;
-                    }
+                    if (previous >= stop.Distance || car.Distance < stop.Distance)
+                        continue;
+
+                    var state = signalStates[stop.Intersection];
+                    bool green = car.Route.IsEastWest ? state.EastWestGreen : state.NorthSouthGreen;
+                    bool yellow = car.Route.IsEastWest ? state.EastWestYellow : state.NorthSouthYellow;
+                    if (yellow) yellowCrossings++;
+                    else if (!green) redCrossings++;
                 }
             }
 
@@ -98,35 +169,57 @@ public static class SelfTest
                 }
             }
 
-            foreach (var (headingA, distanceA, headingB, distanceB) in conflictPoints)
-            {
-                bool aOccupies = simulation.Cars.Any(car =>
-                    car.Route.Heading == headingA &&
-                    Math.Abs(car.Distance - distanceA) < conflictHalfExtent);
-                bool bOccupies = simulation.Cars.Any(car =>
-                    car.Route.Heading == headingB &&
-                    Math.Abs(car.Distance - distanceB) < conflictHalfExtent);
-                if (aOccupies && bOccupies)
-                    conflictViolations++;
-            }
+            conflictViolations += CountGeometricConflicts(simulation.Cars);
         }
 
-        bool routesOk = simulation.Routes.Count == 4 && simulation.Intersections.Count == 1;
-        bool passed = routesOk &&
-                      overlapViolations == 0 &&
-                      redCrossings == 0 &&
-                      conflictViolations == 0 &&
-                      queueObservations > 0 &&
-                      dischargedCars > 0 &&
-                      simulation.TotalSpawned > 0 &&
-                      simulation.TotalDespawned > 0;
+        return new Result(
+            layout,
+            simulation.Routes.Count,
+            simulation.Intersections.Count,
+            maxCars,
+            minimumBumperGap,
+            overlapViolations,
+            redCrossings,
+            yellowCrossings,
+            conflictViolations,
+            queueObservations,
+            dischargedCars,
+            simulation.TotalSpawned,
+            simulation.TotalDespawned);
+    }
 
-        Console.WriteLine($"SELF-TEST {(passed ? "PASS" : "FAIL")}");
-        Console.WriteLine($"simulated=600s routes={simulation.Routes.Count} intersections={simulation.Intersections.Count} maxCars={maxCars}");
-        Console.WriteLine($"minimumBumperGap={minimumBumperGap:0.0}px overlapViolations={overlapViolations}");
-        Console.WriteLine($"redCrossings={redCrossings} yellowCommittedCrossings={yellowCrossings} conflictViolations={conflictViolations}");
-        Console.WriteLine($"queueObservations={queueObservations} dischargedCars={dischargedCars}");
-        Console.WriteLine($"spawned={simulation.TotalSpawned} despawned={simulation.TotalDespawned}");
-        return passed ? 0 : 1;
+    /// <summary>
+    /// Axis-aligned car-body overlap check. Cars only travel horizontally
+    /// or vertically in this layer, so their oriented bodies are exact
+    /// axis-aligned rectangles in world space.
+    /// </summary>
+    private static int CountGeometricConflicts(IReadOnlyList<Car> cars)
+    {
+        int conflicts = 0;
+        for (int i = 0; i < cars.Count; i++)
+        {
+            var a = cars[i];
+            var aPosition = a.Position;
+            float aHalfX = a.Route.IsEastWest ? Car.Length * 0.5f : Car.Width * 0.5f;
+            float aHalfY = a.Route.IsEastWest ? Car.Width * 0.5f : Car.Length * 0.5f;
+
+            for (int j = i + 1; j < cars.Count; j++)
+            {
+                var b = cars[j];
+                if (a.Route == b.Route)
+                    continue; // same-lane gap is checked separately
+
+                var bPosition = b.Position;
+                float bHalfX = b.Route.IsEastWest ? Car.Length * 0.5f : Car.Width * 0.5f;
+                float bHalfY = b.Route.IsEastWest ? Car.Width * 0.5f : Car.Length * 0.5f;
+
+                bool overlaps =
+                    Math.Abs(aPosition.X - bPosition.X) < aHalfX + bHalfX - 0.5f &&
+                    Math.Abs(aPosition.Y - bPosition.Y) < aHalfY + bHalfY - 0.5f;
+                if (overlaps)
+                    conflicts++;
+            }
+        }
+        return conflicts;
     }
 }
