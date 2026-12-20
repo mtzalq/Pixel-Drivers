@@ -1,3 +1,4 @@
+using PixelDrivers.Graphics;
 using PixelDrivers.Scene;
 
 namespace PixelDrivers.Simulation;
@@ -8,8 +9,12 @@ namespace PixelDrivers.Simulation;
 ///
 /// This includes real acceleration and braking, stopping for signals,
 /// same-lane queueing behind a leader, don't-block-the-box exit checks for
-/// multi-intersection layouts, and safe entry spawning. Turning,
-/// pedestrians, and the HUD are later steps.
+/// multi-intersection layouts, and safe entry spawning. Layer 07:
+/// routes run into the drawn extension beyond the core and cars spawn
+/// and despawn just outside the current visible world rect (never
+/// popping in at the frame edge at wide/tall/small window sizes); the
+/// extension is prepopulated at startup and whenever a resize reveals
+/// new city. Turning, pedestrians, and the HUD are later steps.
 /// </summary>
 public sealed class TrafficSimulation
 {
@@ -24,9 +29,15 @@ public sealed class TrafficSimulation
     private const float MinimumCentreGap = Car.Length + 14f;
     private const float SpawnClearDistance = Car.Length + 47f;
     // Centre distance from a stop point until the rear bumper has cleared
-    // the far side of the intersecting road: 107 px to the road, 140 px
-    // across it, plus half the car length.
-    private const float IntersectionClearanceDistance = 107f + City.RoadWidth + Car.Length * 0.5f;
+    // the far side of the intersecting road: stop centre to the road,
+    // 140 px across it, plus half the car length.
+    private const float IntersectionClearanceDistance =
+        ApproachGeometry.StopCentreBeforeRoad + City.RoadWidth + Car.Length * 0.5f;
+
+    // Spawn/despawn this far beyond the visible rect edge, so a car
+    // body (58 px) is fully off-screen when it appears/disappears.
+    private const float OffScreenMargin = 90f;
+    private const int MaximumCars = 44;
     private const float MaxSubstep = 1f / 120f;
 
     // Yellow dilemma-zone rule: a driver needs reaction distance plus
@@ -48,12 +59,38 @@ public sealed class TrafficSimulation
     private float _spawnTimer;
     private readonly Dictionary<Car, float> _yellowCommitments = new();
 
-    public TrafficSimulation(City city)
+    private VisibleWorldRect _visibleRect;
+
+    public TrafficSimulation(City city, VisibleWorldRect? visibleRect = null)
     {
         _network = new TrafficNetwork(city);
+        _visibleRect = visibleRect ?? VisibleWorldRect.Core(City.Width, City.Height);
         _targetCarCount = Math.Clamp(_network.StraightRoutes.Count * 3, 14, 36);
         _spawnInterval = _network.StraightRoutes.Count > 4 ? 0.6f : 1.0f;
         BuildInitialCars();
+        // Populate the extension the initial window already reveals, so
+        // a wide/tall first frame is not empty outside the core.
+        Prepopulate(_visibleRect, VisibleWorldRect.Core(City.Width, City.Height));
+    }
+
+    public VisibleWorldRect VisibleRect => _visibleRect;
+
+    /// <summary>
+    /// Called by the window whenever the framebuffer size changes. If
+    /// the resize reveals new city, prepopulate the newly visible
+    /// extension (clear of existing cars) instead of leaving it empty
+    /// until traffic happens to drive in. Shrinking needs no work:
+    /// cars beyond the new exit edge despawn off-screen, cars on the
+    /// entry side simply drive in.
+    /// </summary>
+    public void SetVisibleRect(VisibleWorldRect rect)
+    {
+        bool expands = rect.X0 < _visibleRect.X0 - 1f || rect.X1 > _visibleRect.X1 + 1f ||
+                       rect.Y0 < _visibleRect.Y0 - 1f || rect.Y1 > _visibleRect.Y1 + 1f;
+        VisibleWorldRect previous = _visibleRect;
+        _visibleRect = rect;
+        if (expands)
+            Prepopulate(rect, previous);
     }
 
     public IReadOnlyList<Car> Cars => _cars;
@@ -151,7 +188,8 @@ public sealed class TrafficSimulation
         }
 
         int before = _cars.Count;
-        _cars.RemoveAll(car => car.Distance >= car.Route.Length);
+        _cars.RemoveAll(car =>
+            car.Distance >= Math.Min(car.Route.Length, ExitDistance(car.Route)));
         TotalDespawned += before - _cars.Count;
         foreach (Car gone in _yellowCommitments.Keys.Where(car => !_cars.Contains(car)).ToList())
             _yellowCommitments.Remove(gone);
@@ -423,28 +461,121 @@ public sealed class TrafficSimulation
         _nextRouteIndex = _cars.Count % _network.StraightRoutes.Count;
     }
 
+    /// <summary>Route distance where the route enters the visible rect.</summary>
+    private float EntryDistance(Route route) => route.Heading switch
+    {
+        Heading.East => _visibleRect.X0 - route.Start.X,
+        Heading.West => route.Start.X - _visibleRect.X1,
+        Heading.South => _visibleRect.Y0 - route.Start.Y,
+        _ => route.Start.Y - _visibleRect.Y1
+    };
+
+    /// <summary>Route distance where the route leaves the visible rect,
+    /// plus the off-screen margin: despawn happens past this point.</summary>
+    private float ExitDistance(Route route)
+    {
+        float exit = route.Heading switch
+        {
+            Heading.East => _visibleRect.X1 - route.Start.X,
+            Heading.West => route.Start.X - _visibleRect.X0,
+            Heading.South => _visibleRect.Y1 - route.Start.Y,
+            _ => route.Start.Y - _visibleRect.Y0
+        };
+        return exit + OffScreenMargin;
+    }
+
     private void TrySpawnCar()
     {
-        // Try each entry once. If every entry is blocked, wait instead of
-        // forcing a car on top of another one.
+        // Try each entry once. Spawn just outside the visible rect so
+        // the car drives in from off-screen at any window aspect. If
+        // every entry is blocked, wait instead of forcing a car on top
+        // of another one.
         for (int attempt = 0; attempt < _network.StraightRoutes.Count; attempt++)
         {
             Route route = _network.StraightRoutes[_nextRouteIndex];
             _nextRouteIndex = (_nextRouteIndex + 1) % _network.StraightRoutes.Count;
 
+            float spawnDistance = Math.Max(0f, EntryDistance(route) - OffScreenMargin);
             bool entryClear = _cars
                 .Where(car => car.Route == route)
-                .All(car => car.Distance > SpawnClearDistance);
+                .All(car => car.Distance > spawnDistance + SpawnClearDistance ||
+                            car.Distance < spawnDistance - MinimumCentreGap);
 
             if (!entryClear)
                 continue;
 
             float cruiseSpeed = 82f + (_nextSpeedIndex++ % 5) * 4f;
-            _cars.Add(new Car(route, 0f, cruiseSpeed, NextColour(), cruiseSpeed * 0.65f));
+            _cars.Add(new Car(route, spawnDistance, cruiseSpeed, NextColour(),
+                cruiseSpeed * 0.65f));
             TotalSpawned++;
             return;
         }
     }
+
+    /// <summary>
+    /// Place cars along the parts of each route that lie inside
+    /// <paramref name="rect"/> but outside <paramref name="alreadyPopulated"/>
+    /// (the core at startup, the previous rect after a resize). Cars
+    /// are spaced out, kept clear of existing same-route cars, of
+    /// intersection boxes, and of stop-line queue areas.
+    /// </summary>
+    private void Prepopulate(VisibleWorldRect rect, VisibleWorldRect alreadyPopulated)
+    {
+        for (int routeIndex = 0; routeIndex < _network.StraightRoutes.Count; routeIndex++)
+        {
+            Route route = _network.StraightRoutes[routeIndex];
+            float entry = EntryDistanceFor(route, rect);
+            float exit = ExitDistanceFor(route, rect);
+            float offset = 140f + (routeIndex % 3) * 90f;
+
+            for (float distance = entry + offset; distance < exit - 80f; distance += 340f)
+            {
+                if (_cars.Count >= MaximumCars)
+                    return;
+                if (distance < 40f || distance > route.Length - 40f)
+                    continue;
+
+                var position = route.PointAt(distance);
+                if (alreadyPopulated.Contains(position.X, position.Y))
+                    continue;
+                if (_cars.Any(car => car.Route == route &&
+                        Math.Abs(car.Distance - distance) < 180f))
+                    continue;
+                bool inBox = _network.Intersections.Any(intersection =>
+                    position.X > intersection.VerticalRoad.X0 - 40f &&
+                    position.X < intersection.VerticalRoad.X1 + 40f &&
+                    position.Y > intersection.HorizontalRoad.Y0 - 40f &&
+                    position.Y < intersection.HorizontalRoad.Y1 + 40f);
+                if (inBox)
+                    continue;
+                bool nearStop = route.SignalStops.Any(stop =>
+                    distance > stop.Distance - 120f && distance < stop.Distance + 70f);
+                if (nearStop)
+                    continue;
+
+                float cruiseSpeed = 82f + ((routeIndex + _cars.Count) % 5) * 4f;
+                _cars.Add(new Car(route, distance, cruiseSpeed, NextColour()));
+            }
+        }
+    }
+
+    private static float EntryDistanceFor(Route route, VisibleWorldRect rect) =>
+        route.Heading switch
+        {
+            Heading.East => rect.X0 - route.Start.X,
+            Heading.West => route.Start.X - rect.X1,
+            Heading.South => rect.Y0 - route.Start.Y,
+            _ => route.Start.Y - rect.Y1
+        };
+
+    private static float ExitDistanceFor(Route route, VisibleWorldRect rect) =>
+        route.Heading switch
+        {
+            Heading.East => rect.X1 - route.Start.X,
+            Heading.West => route.Start.X - rect.X0,
+            Heading.South => rect.Y1 - route.Start.Y,
+            _ => route.Start.Y - rect.Y0
+        };
 
     private OpenTK.Mathematics.Color4 NextColour()
     {

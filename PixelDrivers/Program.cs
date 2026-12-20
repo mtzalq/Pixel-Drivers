@@ -23,8 +23,9 @@ public static class Program
         {
             ClientSize = new Vector2i(1600, 1000),
             // OpenTK/GLFW minimum client size: below 640x400 the scene
-            // stops being readable. Aspect ratio is preserved by the
-            // letterbox viewport at every size above this minimum.
+            // stops being readable. At every size above this minimum
+            // the fill-window view reveals more city instead of bars
+            // or stretch (VisibleWorldRect).
             MinimumClientSize = new Vector2i(MinimumClientWidth, MinimumClientHeight),
             Title = "Pixel Drivers",
             APIVersion = new Version(3, 3),

@@ -10,7 +10,9 @@ namespace PixelDrivers.Simulation;
 /// 3x2 and 3x3 layouts, and Wenza's 4x2 (8 intersections). Each layout
 /// first checks marking/signal consistency (exactly one arrow, signal
 /// face, stop line, and crosswalk per approach, generated from the road
-/// lists), then queue gaps, red-light behaviour,
+/// lists) and the Layer 07 layout contract (compressed approach order,
+/// face/stop/crosswalk distances, arrow caps, no overlaps), then queue
+/// gaps, red-light behaviour,
 /// yellow dilemma-zone entries, cars stopped inside an intersection box,
 /// geometric car overlap/conflicts, queue formation/discharge, and
 /// spawn/despawn. This verifies scaling for the tested layouts; it does not
@@ -93,24 +95,37 @@ public static class SelfTest
             $"SELF-TEST yellow-dilemma-cases {(dilemmaPassed ? "PASS" : "FAIL")} " +
             "closeFast=proceed far=stop slow=stop cannotCrossBeforeRed=stop");
 
-        // Letterbox viewport math: wide, tall, exact, and odd sizes
-        // must keep the 1600x1000 aspect ratio, centred, never stretched.
+        // Fill-window visible rect math: wide reveals sides, tall
+        // reveals top/bottom, exact shows the core, and the core safe
+        // area is always fully contained with square pixels (rect
+        // aspect == framebuffer aspect, one axis exactly the core).
+        bool RectOk(int fbW, int fbH, VisibleWorldRect expected)
+        {
+            VisibleWorldRect rect = VisibleWorldRect.Calculate(fbW, fbH, City.Width, City.Height);
+            return Math.Abs(rect.X0 - expected.X0) < 0.01f &&
+                   Math.Abs(rect.Y0 - expected.Y0) < 0.01f &&
+                   Math.Abs(rect.X1 - expected.X1) < 0.01f &&
+                   Math.Abs(rect.Y1 - expected.Y1) < 0.01f &&
+                   rect.X0 <= 0f && rect.Y0 <= 0f &&
+                   rect.X1 >= City.Width && rect.Y1 >= City.Height &&
+                   Math.Abs(rect.Width / rect.Height - fbW / (float)fbH) < 0.001f;
+        }
         bool viewportPassed =
-            LetterboxViewport.Calculate(1920, 800, City.Width, City.Height) ==
-                new LetterboxViewport(320, 0, 1280, 800) &&
-            LetterboxViewport.Calculate(800, 1200, City.Width, City.Height) ==
-                new LetterboxViewport(0, 350, 800, 500) &&
-            LetterboxViewport.Calculate(640, 400, City.Width, City.Height) ==
-                new LetterboxViewport(0, 0, 640, 400) &&
-            LetterboxViewport.Calculate(1000, 700, City.Width, City.Height) ==
-                new LetterboxViewport(0, 37, 1000, 625) &&
-            LetterboxViewport.Calculate(0, 0, City.Width, City.Height) ==
-                new LetterboxViewport(0, 0, 0, 0);
+            RectOk(1920, 800, new VisibleWorldRect(-400f, 0f, 2000f, 1000f)) &&
+            RectOk(900, 1300, new VisibleWorldRect(0f, -655.556f, 1600f, 1655.556f)) &&
+            RectOk(640, 400, new VisibleWorldRect(0f, 0f, 1600f, 1000f)) &&
+            RectOk(1000, 700, new VisibleWorldRect(0f, -60f, 1600f, 1060f)) &&
+            VisibleWorldRect.Calculate(0, 0, City.Width, City.Height) ==
+                VisibleWorldRect.Core(City.Width, City.Height);
         Console.WriteLine(
-            $"SELF-TEST letterbox-viewport {(viewportPassed ? "PASS" : "FAIL")} " +
-            "wide=pillarbox tall=letterbox exact=full odd=centred");
+            $"SELF-TEST fill-window-visible-rect {(viewportPassed ? "PASS" : "FAIL")} " +
+            "wide=2400x1000 tall=1600x2311 small=core core-always-visible no-bars no-stretch");
 
-        bool allPassed = dilemmaPassed && viewportPassed;
+        bool spawnPassed = CheckOffScreenSpawnDespawn(out string spawnDetail);
+        Console.WriteLine(
+            $"SELF-TEST offscreen-spawn-despawn {(spawnPassed ? "PASS" : "FAIL")} {spawnDetail}");
+
+        bool allPassed = dilemmaPassed && viewportPassed && spawnPassed;
         foreach (Layout layout in layouts)
         {
             bool consistent = CheckConsistency(layout, out string consistencyDetail);
@@ -163,7 +178,8 @@ public static class SelfTest
             faces.Count == expected &&
             city.RoundedCornerCount == expected &&
             city.CentreLineSegmentCount > 0 &&
-            city.EdgeLineSegmentCount > 0;
+            city.EdgeLineSegmentCount > 0 &&
+            city.CurbSegmentCount > 0;
 
         bool uniqueOk =
             city.ApproachMarkings
@@ -197,14 +213,69 @@ public static class SelfTest
             };
 
             bool insideMap =
-                marking.ArrowCentre.X >= 0f && marking.ArrowCentre.X <= City.Width &&
-                marking.ArrowCentre.Y >= 0f && marking.ArrowCentre.Y <= City.Height &&
-                marking.ArrowLength >= 20f && marking.ArrowWidth >= 22f;
+                marking.ArrowCentre.X >= City.BoundsX0 && marking.ArrowCentre.X <= City.BoundsX1 &&
+                marking.ArrowCentre.Y >= City.BoundsY0 && marking.ArrowCentre.Y <= City.BoundsY1 &&
+                marking.ArrowLength >= 18f &&
+                marking.ArrowLength <= ApproachGeometry.ArrowMaxLength + 0.01f &&
+                marking.ArrowWidth >= 14f &&
+                marking.ArrowWidth <= ApproachGeometry.ArrowMaxWidth + 0.01f;
 
-            // Face spans its 70 px lane only, never the opposing lane.
-            bool spanOk = face.Span <= 70f;
+            // Layer 07 layout contract, measured upstream from the
+            // intersecting road edge: crosswalk 8-44, stop line 52-58
+            // (6 thick), stopped bumper 62, face centre 74 (56x22,
+            // downstream edge 63), arrow upstream of the face.
+            float edge = marking.Direction switch
+            {
+                ApproachDirection.Eastbound => intersection.VerticalRoad.X0,
+                ApproachDirection.Westbound => -intersection.VerticalRoad.X1,
+                ApproachDirection.Southbound => intersection.HorizontalRoad.Y0,
+                _ => -intersection.HorizontalRoad.Y1
+            };
+            float Along(float x, float y) => marking.Direction switch
+            {
+                ApproachDirection.Eastbound => x,
+                ApproachDirection.Westbound => -x,
+                ApproachDirection.Southbound => y,
+                _ => -y
+            };
+            float faceDistance = edge - Along(face.Centre.X, face.Centre.Y);
+            float arrowDistance = edge - Along(marking.ArrowCentre.X, marking.ArrowCentre.Y);
+            float stopNear = edge - Math.Max(
+                Along(marking.StopLine.X0, marking.StopLine.Y0),
+                Along(marking.StopLine.X1, marking.StopLine.Y1));
+            float stopFar = edge - Math.Min(
+                Along(marking.StopLine.X0, marking.StopLine.Y0),
+                Along(marking.StopLine.X1, marking.StopLine.Y1));
+            float crossNear = edge - Math.Max(
+                Along(marking.Crosswalk.X0, marking.Crosswalk.Y0),
+                Along(marking.Crosswalk.X1, marking.Crosswalk.Y1));
+            float crossFar = edge - Math.Min(
+                Along(marking.Crosswalk.X0, marking.Crosswalk.Y0),
+                Along(marking.Crosswalk.X1, marking.Crosswalk.Y1));
 
-            geometryOk &= laneOk && insideMap && spanOk;
+            bool contractOk =
+                Math.Abs(face.Span - ApproachGeometry.FaceSpan) < 0.01f &&
+                Math.Abs(face.Thickness - ApproachGeometry.FaceThickness) < 0.01f &&
+                Math.Abs(faceDistance - ApproachGeometry.FaceCentreBeforeEdge) < 0.01f &&
+                Math.Abs(stopNear - ApproachGeometry.StopLineNear) < 0.01f &&
+                Math.Abs(stopFar - ApproachGeometry.StopLineFar) < 0.01f &&
+                Math.Abs(stopFar - stopNear - ApproachGeometry.StopLineThickness) < 0.01f &&
+                Math.Abs(crossNear - ApproachGeometry.CrosswalkNear) < 0.01f &&
+                Math.Abs(crossFar - ApproachGeometry.CrosswalkFar) < 0.01f &&
+                // Order: crosswalk, stop line, bumper, face, no overlaps.
+                crossFar < stopNear &&
+                stopFar < ApproachGeometry.StoppedBumperBeforeEdge &&
+                ApproachGeometry.StoppedBumperBeforeEdge <
+                    faceDistance - face.Thickness * 0.5f &&
+                // Arrow upstream of the face, or a compact chevron that
+                // at least stays off its own crosswalk.
+                (marking.CompactChevron
+                    ? arrowDistance - marking.ArrowLength * 0.5f > crossFar ||
+                      arrowDistance + marking.ArrowLength * 0.5f < crossNear
+                    : arrowDistance - marking.ArrowLength * 0.5f >
+                      faceDistance + face.Thickness * 0.5f);
+
+            geometryOk &= laneOk && insideMap && contractOk;
         }
 
         bool buildingsOk = city.BuildingRects.All(building =>
@@ -212,6 +283,31 @@ public static class SelfTest
                 building.X1 <= road.X0 || building.X0 >= road.X1) &&
             city.HorizontalRoads.All(road =>
                 building.Y1 <= road.Y0 || building.Y0 >= road.Y1));
+        // Extension buildings exist beyond the core on the absolute grid.
+        int extensionBuildings = city.BuildingRects.Count(building =>
+            building.X1 < 0f || building.X0 > City.Width ||
+            building.Y1 < 0f || building.Y0 > City.Height);
+        buildingsOk &= extensionBuildings > 0;
+        // No two buildings overlap (grid placement never shifts).
+        for (int i = 0; i < city.BuildingRects.Count && buildingsOk; i++)
+        for (int j = i + 1; j < city.BuildingRects.Count; j++)
+        {
+            var a = city.BuildingRects[i];
+            var b = city.BuildingRects[j];
+            if (a.X0 < b.X1 - 0.5f && b.X0 < a.X1 - 0.5f &&
+                a.Y0 < b.Y1 - 0.5f && b.Y0 < a.Y1 - 0.5f)
+            {
+                buildingsOk = false;
+                break;
+            }
+        }
+
+        // In a 180 px segment the opposing face centres are 32 px apart
+        // longitudinally, more than the 22 px thickness: faces separate.
+        bool segmentFacesSeparate =
+            180f - 2f * ApproachGeometry.FaceCentreBeforeEdge >
+            ApproachGeometry.FaceThickness;
+        geometryOk &= segmentFacesSeparate;
 
         int compact = city.ApproachMarkings.Count(m => m.CompactChevron);
         detail =
@@ -221,8 +317,81 @@ public static class SelfTest
             $"roundedCorners={city.RoundedCornerCount} compactChevrons={compact} " +
             $"centreLineSegments={city.CentreLineSegmentCount} " +
             $"edgeLineSegments={city.EdgeLineSegmentCount} " +
-            $"buildings={city.BuildingRects.Count} buildingsClearOfRoads={buildingsOk}";
+            $"curbSegments={city.CurbSegmentCount} " +
+            $"buildings={city.BuildingRects.Count} extensionBuildings={extensionBuildings} " +
+            $"buildingsClearOfRoads={buildingsOk}";
         return countsOk && uniqueOk && geometryOk && buildingsOk;
+    }
+
+
+    /// <summary>
+    /// At wide (1920x800), tall (900x1300), and small (640x400) window
+    /// shapes, every spawned car must appear fully outside the visible
+    /// rect and every despawned car must leave from outside it. Also
+    /// checks that expanding the window prepopulates the extension.
+    /// </summary>
+    private static bool CheckOffScreenSpawnDespawn(out string detail)
+    {
+        var cases = new[]
+        {
+            ("wide1920x800", VisibleWorldRect.Calculate(1920, 800, City.Width, City.Height)),
+            ("tall900x1300", VisibleWorldRect.Calculate(900, 1300, City.Width, City.Height)),
+            ("small640x400", VisibleWorldRect.Calculate(640, 400, City.Width, City.Height))
+        };
+
+        bool ok = true;
+        var parts = new List<string>();
+        foreach (var (name, rect) in cases)
+        {
+            var simulation = new TrafficSimulation(new City(), rect);
+            int extensionCars = simulation.Cars.Count(car =>
+                car.Position.X < 0f || car.Position.X > City.Width ||
+                car.Position.Y < 0f || car.Position.Y > City.Height);
+            int popIns = 0;
+            int popOuts = 0;
+            var known = new HashSet<Car>(simulation.Cars);
+            var lastPosition = simulation.Cars.ToDictionary(car => car, car => car.Position);
+
+            for (int frame = 0; frame < 180 * 30; frame++)
+            {
+                simulation.Update(1f / 30f);
+                foreach (Car car in simulation.Cars)
+                {
+                    if (known.Add(car) && rect.Contains(car.Position.X, car.Position.Y))
+                        popIns++;
+                    lastPosition[car] = car.Position;
+                }
+                foreach (Car gone in known.Where(car => !simulation.Cars.Contains(car)).ToList())
+                {
+                    var pos = lastPosition[gone];
+                    if (rect.Contains(pos.X, pos.Y))
+                        popOuts++;
+                    known.Remove(gone);
+                }
+            }
+
+            bool caseOk = popIns == 0 && popOuts == 0 &&
+                          simulation.TotalSpawned > 0 && simulation.TotalDespawned > 0 &&
+                          (name == "small640x400" || extensionCars > 0);
+            ok &= caseOk;
+            parts.Add($"{name}: extensionCars={extensionCars} spawned={simulation.TotalSpawned} " +
+                      $"despawned={simulation.TotalDespawned} popIns={popIns} popOuts={popOuts}");
+        }
+
+        // Resize expansion prepopulates newly revealed city.
+        var resizeSim = new TrafficSimulation(new City(),
+            VisibleWorldRect.Calculate(640, 400, City.Width, City.Height));
+        for (int frame = 0; frame < 5 * 30; frame++)
+            resizeSim.Update(1f / 30f);
+        resizeSim.SetVisibleRect(
+            VisibleWorldRect.Calculate(1920, 800, City.Width, City.Height));
+        int revealedCars = resizeSim.Cars.Count(car =>
+            car.Position.X < 0f || car.Position.X > City.Width);
+        ok &= revealedCars > 0;
+        parts.Add($"resizeExpandRevealedCars={revealedCars}");
+
+        detail = string.Join(" ", parts);
+        return ok;
     }
 
     private static Result RunLayout(Layout layout)

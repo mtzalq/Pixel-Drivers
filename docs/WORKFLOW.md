@@ -53,11 +53,12 @@ baseline + configurable intersections + single-intersection traffic = main
 | 4 | `feature/04-signal-wide-yellow` | Wide full-road gantry signals, yellow dilemma-zone behaviour, MUTCD road markings | Wenza found far-side gantries between adjacent intersections ambiguous; preserved, not merged |
 | 5 | `feature/05-signal-association` | Near-side wide gantries tied to each stop line with directional visor/chevron cues; aspect-preserving letterbox window resizing | Wenza found whole-road opposing faces in a segment still read back-to-back, and arrows missing on some approaches; preserved, not merged |
 | 6 | `feature/06-consistent-road-markings` | Lane-half signal faces aligned with lane arrow/stop line; generative per-approach arrows/markings with consistency counts in self-test | Implemented from layer 5; awaiting Wenza test, not merged |
-| Next | `feature/07-<name>` | One new visible feature layer | Proposal until Wenza approves starting it |
+| 7 | `feature/07-intersection-visual-polish` | Responsive fill-window city extension, compact signal strips, compressed shared approach geometry, segmented curbs, centred-grid buildings | Implemented from layer 6; awaiting Wenza test, not merged |
+| Next | `feature/08-<name>` | Graphics lecture algorithms (after layer 7 approval) | Proposal until Wenza approves starting it |
 
 ### Layer rules
 
-- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/07-<short-name>`) so branch lists sort in layer order, documentation-only work
+- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/08-<short-name>`) so branch lists sort in layer order, documentation-only work
   `docs/<short-name>`, fixes `fix/<short-name>`, and compatibility trials
   `integration/<combination>`.
 - Start a dependent layer from the latest accepted layer it needs. For

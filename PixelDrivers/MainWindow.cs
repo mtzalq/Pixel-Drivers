@@ -18,7 +18,6 @@ public sealed class MainWindow : GameWindow
     private readonly List<ShapeBatch> _carMeshes = new();
     private ShapeBatch _signalBatch = null!;
 
-    private Matrix4 _projection = Matrix4.Identity;
     private bool _clampingWindowSize;
     private readonly Matrix4 _view = Matrix4.Identity;
 
@@ -31,9 +30,9 @@ public sealed class MainWindow : GameWindow
     {
         base.OnLoad();
 
-        // Dark bars around the letterboxed scene; the city itself paints
-        // the ground colour inside the viewport.
-        GL.ClearColor(Palette.Housing);
+        // Fill-window view: no bars, so the clear colour is the ground
+        // colour and the city paints over the whole framebuffer.
+        GL.ClearColor(Palette.Ground);
 
         string shaderFolder = Path.Combine(AppContext.BaseDirectory, "Shaders");
         _shader = new Shader(
@@ -48,15 +47,8 @@ public sealed class MainWindow : GameWindow
             new[] { (730f, 870f) }, // vertical roads
             new[] { (430f, 570f) }  // horizontal roads
         );
-        _simulation = new TrafficSimulation(_city);
+        _simulation = new TrafficSimulation(_city, CurrentVisibleRect());
         _signalBatch = new ShapeBatch();
-
-        // The world is drawn in its own pixel coordinates with a fixed
-        // 1600x1000 projection. Resizing never stretches it: the GL
-        // viewport is letterboxed/pillarboxed to the world aspect
-        // ratio inside the framebuffer (see ApplyLetterboxViewport).
-        _projection = Matrix4.CreateOrthographicOffCenter(0f, City.Width, City.Height, 0f, -1f, 1f);
-        ApplyLetterboxViewport();
 
         BuildCars();
     }
@@ -80,6 +72,8 @@ public sealed class MainWindow : GameWindow
             Close();
         }
 
+        // Keep spawn/despawn off-screen for the current window shape.
+        _simulation.SetVisibleRect(CurrentVisibleRect());
         _simulation.Update((float)args.Time);
     }
 
@@ -87,28 +81,34 @@ public sealed class MainWindow : GameWindow
     {
         base.OnRenderFrame(args);
 
-        // Recompute from the framebuffer size every frame so window
-        // resizes and DPI changes (framebuffer != client size) both
-        // stay correct. Clear the full framebuffer first for the bars.
+        // Responsive fill-window: the GL viewport always covers the
+        // whole framebuffer and the orthographic projection is the
+        // visible world rect for this aspect ratio. The 1600x1000 core
+        // is always fully visible, extra window space reveals more
+        // city (never bars, never stretch). Recomputed every frame so
+        // resizes and DPI changes (framebuffer != client size) stay
+        // correct.
         GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
         GL.Clear(ClearBufferMask.ColorBufferBit);
-        ApplyLetterboxViewport();
+        VisibleWorldRect visible = CurrentVisibleRect();
+        Matrix4 projection = Matrix4.CreateOrthographicOffCenter(
+            visible.X0, visible.X1, visible.Y1, visible.Y0, -1f, 1f);
 
-        // The static city, one draw call.
-        _renderer.Draw(_city.Static, Matrix4.Identity, _view, _projection);
+        // The static city (core plus extension), one draw call.
+        _renderer.Draw(_city.Static, Matrix4.Identity, _view, projection);
 
         // Cars: one shared mesh, one model matrix each.
         foreach (var car in _simulation.Cars)
         {
             ShapeBatch mesh = _carMeshes[ColourIndex(car.Colour)];
-            _renderer.Draw(mesh, car.Model, _view, _projection);
+            _renderer.Draw(mesh, car.Model, _view, projection);
         }
 
         // Near-side overhead traffic lights, rebuilt each frame because
         // their colours change. Drawn last so a car passing underneath
         // a mast arm never hides the signal face.
         SignalHeadRenderer.Build(_signalBatch, _simulation.Intersections);
-        _renderer.Draw(_signalBatch, Matrix4.Identity, _view, _projection);
+        _renderer.Draw(_signalBatch, Matrix4.Identity, _view, projection);
 
         SwapBuffers();
     }
@@ -147,25 +147,12 @@ public sealed class MainWindow : GameWindow
             }
         }
 
-        ApplyLetterboxViewport();
     }
 
-    protected override void OnFramebufferResize(FramebufferResizeEventArgs e)
-    {
-        base.OnFramebufferResize(e);
-        ApplyLetterboxViewport();
-    }
-
-    /// <summary>
-    /// Centres the 1600x1000 world in the framebuffer at its own
-    /// aspect ratio; leftover space becomes dark bars, never stretch.
-    /// </summary>
-    private void ApplyLetterboxViewport()
-    {
-        LetterboxViewport viewport = LetterboxViewport.Calculate(
+    /// <summary>Visible world rect for the current framebuffer shape.</summary>
+    private VisibleWorldRect CurrentVisibleRect() =>
+        VisibleWorldRect.Calculate(
             FramebufferSize.X, FramebufferSize.Y, City.Width, City.Height);
-        GL.Viewport(viewport.X, viewport.Y, viewport.Width, viewport.Height);
-    }
 
     protected override void OnUnload()
     {

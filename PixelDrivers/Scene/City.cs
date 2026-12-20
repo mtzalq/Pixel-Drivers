@@ -7,19 +7,23 @@ namespace PixelDrivers.Scene;
 /// Builds the static city from configurable road lists.
 /// Every horizontal/vertical road pair creates one intersection.
 ///
-/// Road markings follow MUTCD Part 3 conventions adapted to the
-/// top-down scale: a double solid yellow centre line separates opposing
-/// traffic (with a dotted yellow extension through the intersection
-/// box), solid white edge lines stop across intersecting approaches and
-/// crosswalks, stop lines sit before the crosswalk, crosswalks are
-/// high-visibility continental bars with transverse boundaries, and a
-/// white straight-ahead arrow marks EVERY approach lane: full-size
-/// where the block allows, scaled down, and finally a compact chevron
-/// on very short blocks, so adding roads can never silently drop an
-/// arrow (Wenza consistency rule, D-35). There is deliberately no
-/// painted intersection box or crosshatching: MUTCD guidance uses
-/// dotted extensions for guidance, and a full box would imply a
-/// keep-clear zone the simulation does not model. Sources:
+/// Layer 07: the 1600x1000 core is a safe area, not the edge of the
+/// world. Ground, blocks, sidewalks, curbs, roads, centre/edge lines,
+/// and buildings continue <see cref="Extension"/> px beyond the core
+/// on every side so the responsive fill-window view (VisibleWorldRect)
+/// always shows city, never bars or empty frame. The extension adds
+/// no intersections and no signals: approach furniture is generated
+/// only for configured road pairs.
+///
+/// Approach geometry is compressed and shared (ApproachGeometry):
+/// crosswalk 8-44 px before the intersecting road edge, stop line
+/// 52-58 (6 px thick, inside the edge line), signal face centre 74.
+/// Curbs are segmented so they never cross an intersecting road,
+/// centre-line stubs under 40 px are suppressed, the dotted centre
+/// extension is centred symmetrically in the box, and crosswalks are
+/// plain continental bars with no transverse frame. Markings follow
+/// MUTCD Part 3 conventions adapted to top-down scale; deliberately
+/// no painted intersection box. Sources:
 /// https://mutcd.fhwa.dot.gov/HTM/2009/part3/part3b.htm and
 /// https://buildspec.codes/codes/mutcd/3b.11
 /// </summary>
@@ -35,8 +39,9 @@ public enum ApproachDirection
 /// Generated furniture for one approach of one intersection. City builds
 /// exactly one of these per approach (4 per intersection) from the road
 /// lists alone, so every added road/intersection automatically gets its
-/// arrow, stop line, and crosswalk; the self-test counts them.
-/// Rects are (X0, Y0, X1, Y1) in world coordinates.
+/// arrow, stop line, and crosswalk; the self-test counts them and
+/// checks their order. The drawn stop line and crosswalk come from
+/// these records. Rects are (X0, Y0, X1, Y1) in world coordinates.
 /// </summary>
 public sealed record ApproachMarking(
     string IntersectionId,
@@ -56,6 +61,15 @@ public sealed class City
     public const float RoadWidth = 140f;
     public const float SidewalkWidth = 26f;
 
+    /// <summary>How far the drawn city continues beyond the core on
+    /// every side. Covers fill-window aspects from about 0.35 (very
+    /// tall) to 5.2 (very wide) with city to the frame edge.</summary>
+    public const float Extension = 1700f;
+    public const float BoundsX0 = -Extension;
+    public const float BoundsX1 = Width + Extension;
+    public const float BoundsY0 = -Extension;
+    public const float BoundsY1 = Height + Extension;
+
     private readonly List<(float X0, float X1)> _verticalRoads;
     private readonly List<(float Y0, float Y1)> _horizontalRoads;
 
@@ -73,6 +87,7 @@ public sealed class City
     public int RoundedCornerCount { get; private set; }
     public int CentreLineSegmentCount { get; private set; }
     public int EdgeLineSegmentCount { get; private set; }
+    public int CurbSegmentCount { get; private set; }
 
     /// <summary>Default city: one vertical road, one horizontal road, one intersection.</summary>
     public City()
@@ -111,46 +126,43 @@ public sealed class City
 
     private void Build()
     {
-        Static.AddRect(0, 0, Width, Height, Palette.Ground);
+        Static.AddRect(BoundsX0, BoundsY0, BoundsX1, BoundsY1, Palette.Ground);
 
-        List<(float Start, float End)> xBlocks = BuildBlocks(Width,
+        List<(float Start, float End)> xBlocks = BuildBlocks(BoundsX0, BoundsX1,
             _verticalRoads.Select(road => (road.X0, road.X1)));
-        List<(float Start, float End)> yBlocks = BuildBlocks(Height,
+        List<(float Start, float End)> yBlocks = BuildBlocks(BoundsY0, BoundsY1,
             _horizontalRoads.Select(road => (road.Y0, road.Y1)));
 
+        var blocks = new List<(float X0, float Y0, float X1, float Y1)>();
         foreach (var (x0, x1) in xBlocks)
         foreach (var (y0, y1) in yBlocks)
         {
             if (x1 - x0 < 40f || y1 - y0 < 40f) continue;
+            blocks.Add((x0, y0, x1, y1));
             Static.AddRect(x0, y0, x1, y1, Palette.Block);
-            AddBuildings(x0, y0, x1, y1);
         }
+        AddBuildings(blocks);
 
-        // Sidewalks
+        // Sidewalks continue through the extension; perpendicular roads
+        // are drawn over them below, so no sidewalk crosses asphalt.
         foreach (var (y0, y1) in _horizontalRoads)
         {
-            Static.AddRect(0, y0 - SidewalkWidth, Width, y0, Palette.Sidewalk);
-            Static.AddRect(0, y1, Width, y1 + SidewalkWidth, Palette.Sidewalk);
+            Static.AddRect(BoundsX0, y0 - SidewalkWidth, BoundsX1, y0, Palette.Sidewalk);
+            Static.AddRect(BoundsX0, y1, BoundsX1, y1 + SidewalkWidth, Palette.Sidewalk);
         }
         foreach (var (x0, x1) in _verticalRoads)
         {
-            Static.AddRect(x0 - SidewalkWidth, 0, x0, Height, Palette.Sidewalk);
-            Static.AddRect(x1, 0, x1 + SidewalkWidth, Height, Palette.Sidewalk);
+            Static.AddRect(x0 - SidewalkWidth, BoundsY0, x0, BoundsY1, Palette.Sidewalk);
+            Static.AddRect(x1, BoundsY0, x1 + SidewalkWidth, BoundsY1, Palette.Sidewalk);
         }
 
-        // Roads and curbs
+        // Roads continue through the extension to the frame edge.
         foreach (var (y0, y1) in _horizontalRoads)
-        {
-            Static.AddRect(0, y0, Width, y1, Palette.Road);
-            Static.AddRect(0, y0 - 3f, Width, y0, Palette.Curb);
-            Static.AddRect(0, y1, Width, y1 + 3f, Palette.Curb);
-        }
+            Static.AddRect(BoundsX0, y0, BoundsX1, y1, Palette.Road);
         foreach (var (x0, x1) in _verticalRoads)
-        {
-            Static.AddRect(x0, 0, x1, Height, Palette.Road);
-            Static.AddRect(x0 - 3f, 0, x0, Height, Palette.Curb);
-            Static.AddRect(x1, 0, x1 + 3f, Height, Palette.Curb);
-        }
+            Static.AddRect(x0, BoundsY0, x1, BoundsY1, Palette.Road);
+
+        AddCurbs();
 
         // Rounded curb corners: asphalt extends into the corner along a
         // quarter arc, as at a real intersection, instead of meeting the
@@ -161,74 +173,158 @@ public sealed class City
         BuildApproachMarkings();
         AddRoadMarkings();
 
-        foreach (Intersection intersection in Intersections)
+        // Drawn stop lines and crosswalks come from the generated
+        // records, so what is tested is what is drawn.
+        foreach (ApproachMarking marking in ApproachMarkings)
         {
-            AddStopLines(intersection);
-            AddCrossings(
-                intersection.VerticalRoad.X0,
-                intersection.VerticalRoad.X1,
-                intersection.HorizontalRoad.Y0,
-                intersection.HorizontalRoad.Y1);
+            AddStopLine(marking);
+            AddCrosswalk(marking);
         }
 
         // Arrows last among static markings so a compact chevron on a
-        // very short block stays readable over crosswalk bars.
+        // very short block stays readable.
         foreach (ApproachMarking marking in ApproachMarkings)
             AddArrow(marking);
     }
 
-    private static List<(float Start, float End)> BuildBlocks(
-        float mapLength,
-        IEnumerable<(float Start, float End)> roadSegments)
+    /// <summary>
+    /// Curb lines along both edges of every road, segmented to exclude
+    /// crossing roads: a curb never paints across an intersecting
+    /// carriageway. The rounded corner arcs close the ends.
+    /// </summary>
+    private void AddCurbs()
     {
-        var blocks = new List<(float Start, float End)>();
-        float cursor = 0f;
-
-        foreach (var (start, end) in roadSegments)
+        foreach (var (y0, y1) in _horizontalRoads)
         {
-            float blockEnd = Math.Clamp(start - SidewalkWidth, 0f, mapLength);
-            if (blockEnd > cursor)
-                blocks.Add((cursor, blockEnd));
-
-            cursor = Math.Clamp(end + SidewalkWidth, 0f, mapLength);
-        }
-
-        if (cursor < mapLength)
-            blocks.Add((cursor, mapLength));
-
-        return blocks;
-    }
-
-    private void AddBuildings(float x0, float y0, float x1, float y1)
-    {
-        var random = new Random((int)(x0 * 31 + y0 * 17 + 7));
-
-        for (float by = y0 + 28f; by + 76f < y1 - 20f; by += 118f)
-        {
-            for (float bx = x0 + 28f; bx + 86f < x1 - 20f; bx += 138f)
+            var exclusions = _verticalRoads.Select(road => (road.X0, road.X1)).ToList();
+            foreach (var (a, b) in SubtractIntervals(BoundsX0, BoundsX1, exclusions, 4f))
             {
-                float w = MathF.Min(random.Next(92, 126), x1 - 24f - bx);
-                float h = MathF.Min(random.Next(78, 102), y1 - 24f - by);
-                if (w < 54f || h < 48f) continue;
-
-                Color4 colour = Palette.Buildings[random.Next(Palette.Buildings.Length)];
-                BuildingRects.Add((bx, by, bx + w, by + h));
-                Static.AddRect(bx, by, bx + w, by + h, colour);
-                Static.AddLine(new Vector2(bx, by), new Vector2(bx + w, by), 3f, Palette.Curb);
-                Static.AddLine(new Vector2(bx + w, by), new Vector2(bx + w, by + h), 3f, Palette.Curb);
-                Static.AddLine(new Vector2(bx + w, by + h), new Vector2(bx, by + h), 3f, Palette.Curb);
-                Static.AddLine(new Vector2(bx, by + h), new Vector2(bx, by), 3f, Palette.Curb);
-                Static.AddRect(bx + w * 0.22f, by + h * 0.26f,
-                    bx + w * 0.44f, by + h * 0.50f, Palette.Curb);
+                CurbSegmentCount++;
+                Static.AddRect(a, y0 - 4f, b, y0, Palette.Curb);
+                Static.AddRect(a, y1, b, y1 + 4f, Palette.Curb);
+            }
+        }
+        foreach (var (x0, x1) in _verticalRoads)
+        {
+            var exclusions = _horizontalRoads.Select(road => (road.Y0, road.Y1)).ToList();
+            foreach (var (a, b) in SubtractIntervals(BoundsY0, BoundsY1, exclusions, 4f))
+            {
+                CurbSegmentCount++;
+                Static.AddRect(x0 - 4f, a, x0, b, Palette.Curb);
+                Static.AddRect(x1, a, x1 + 4f, b, Palette.Curb);
             }
         }
     }
 
+    private static List<(float Start, float End)> BuildBlocks(
+        float boundsStart, float boundsEnd,
+        IEnumerable<(float Start, float End)> roadSegments)
+    {
+        var blocks = new List<(float Start, float End)>();
+        float cursor = boundsStart;
+
+        foreach (var (start, end) in roadSegments)
+        {
+            float blockEnd = Math.Clamp(start - SidewalkWidth, boundsStart, boundsEnd);
+            if (blockEnd > cursor)
+                blocks.Add((cursor, blockEnd));
+
+            cursor = Math.Clamp(end + SidewalkWidth, boundsStart, boundsEnd);
+        }
+
+        if (cursor < boundsEnd)
+            blocks.Add((cursor, boundsEnd));
+
+        return blocks;
+    }
+
+    // Buildings sit on an absolute world grid (cell centres at fixed
+    // coordinates, seeded by cell index), so the extension beyond the
+    // core lines up with the core instead of restarting a pattern at
+    // the old map edge, and resizing never moves a building.
+    private const float BuildingCellWidth = 160f;
+    private const float BuildingCellHeight = 140f;
+
+    private void AddBuildings(List<(float X0, float Y0, float X1, float Y1)> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            // Grid centres inside the block; a narrow block (under
+            // 1.5 cells) instead gets a single centred column/row with
+            // a scaled building, so it is never empty and buildings
+            // never shift into each other.
+            List<float> xs = GridCentres(block.X0, block.X1, BuildingCellWidth);
+            List<float> ys = GridCentres(block.Y0, block.Y1, BuildingCellHeight);
+            if (block.X1 - block.X0 < BuildingCellWidth * 1.5f || xs.Count == 0)
+                xs = new List<float> { (block.X0 + block.X1) * 0.5f };
+            if (block.Y1 - block.Y0 < BuildingCellHeight * 1.5f || ys.Count == 0)
+                ys = new List<float> { (block.Y0 + block.Y1) * 0.5f };
+
+            foreach (float centreY in ys)
+            foreach (float centreX in xs)
+            {
+                int col = (int)MathF.Floor(centreX / BuildingCellWidth);
+                int row = (int)MathF.Floor(centreY / BuildingCellHeight);
+                // Deterministic per-cell seed: same building every run,
+                // wherever the window happens to reveal it.
+                var random = new Random(col * 73856093 ^ row * 19349663 ^ 0x5f3759df);
+                float intendedW = random.Next(96, 126);
+                float intendedH = random.Next(80, 106);
+
+                // Scale to fit the block inset around the centre; never
+                // shift, so neighbouring grid buildings cannot overlap.
+                // A cell that would squash below 72% is left as setback
+                // instead of a flattened building.
+                float w = MathF.Min(intendedW, 2f * MathF.Min(
+                    centreX - block.X0 - 18f, block.X1 - 18f - centreX));
+                float h = MathF.Min(intendedH, 2f * MathF.Min(
+                    centreY - block.Y0 - 18f, block.Y1 - 18f - centreY));
+                if (w < 48f || h < 42f ||
+                    w < intendedW * 0.72f || h < intendedH * 0.72f) continue;
+
+                AddBuilding(centreX - w * 0.5f, centreY - h * 0.5f, w, h, random);
+            }
+        }
+    }
+
+    private static List<float> GridCentres(float start, float end, float cell)
+    {
+        var centres = new List<float>();
+        int first = (int)MathF.Ceiling(start / cell - 0.5f);
+        for (int i = first; (i + 0.5f) * cell < end; i++)
+            centres.Add((i + 0.5f) * cell);
+        return centres;
+    }
+
+    private void AddBuilding(float x, float y, float w, float h, Random random)
+    {
+        Color4 colour = Palette.Buildings[random.Next(Palette.Buildings.Length)];
+        BuildingRects.Add((x, y, x + w, y + h));
+        Static.AddRect(x, y, x + w, y + h, colour);
+        Static.AddLine(new Vector2(x, y), new Vector2(x + w, y), 3f, Palette.Curb);
+        Static.AddLine(new Vector2(x + w, y), new Vector2(x + w, y + h), 3f, Palette.Curb);
+        Static.AddLine(new Vector2(x + w, y + h), new Vector2(x, y + h), 3f, Palette.Curb);
+        Static.AddLine(new Vector2(x, y + h), new Vector2(x, y), 3f, Palette.Curb);
+
+        // Roof detail varies per building and is often dropped, so the
+        // grid does not read as identical stamped squares.
+        if (random.NextDouble() < 0.62)
+        {
+            float rw = w * (0.20f + (float)random.NextDouble() * 0.22f);
+            float rh = h * (0.20f + (float)random.NextDouble() * 0.22f);
+            float rx = x + w * (0.14f + (float)random.NextDouble() * 0.45f);
+            float ry = y + h * (0.14f + (float)random.NextDouble() * 0.45f);
+            Static.AddRect(rx, ry, MathF.Min(rx + rw, x + w - 8f),
+                MathF.Min(ry + rh, y + h - 8f), Palette.Curb);
+        }
+    }
+
     /// <summary>
-    /// MUTCD-style markings: double solid yellow centre lines with dotted
-    /// extensions through each box, white edge lines discontinued across
-    /// intersecting approaches/crosswalks, and approach direction arrows
-    /// where block length allows.
+    /// MUTCD-style markings continuing through the extension: double
+    /// solid yellow centre lines (stubs under 40 px suppressed) with a
+    /// dotted extension centred symmetrically in each box, and solid
+    /// white edge lines discontinued across intersecting approaches
+    /// and crosswalks.
     /// </summary>
     private void AddRoadMarkings()
     {
@@ -236,26 +332,25 @@ public sealed class City
         {
             float centre = (y0 + y1) * 0.5f;
 
-            // Double solid yellow centre line, ending at each stop line.
             var centreExclusions = _verticalRoads
-                .Select(road => (road.X0 - 82f, road.X1 + 82f)).ToList();
-            foreach (var (a, b) in SubtractIntervals(0f, Width, centreExclusions))
+                .Select(road => (road.X0 - ApproachGeometry.CentreLineExclusion,
+                                 road.X1 + ApproachGeometry.CentreLineExclusion)).ToList();
+            foreach (var (a, b) in SubtractIntervals(
+                         BoundsX0, BoundsX1, centreExclusions,
+                         ApproachGeometry.MinimumCentreStub))
             {
                 CentreLineSegmentCount++;
                 Static.AddRect(a, centre - 7f, b, centre - 3f, Palette.CenterLine);
                 Static.AddRect(a, centre + 3f, b, centre + 7f, Palette.CenterLine);
             }
 
-            // Dotted yellow centre-line extension through each box only
-            // (never through the crosswalks).
             foreach (var (x0, x1) in _verticalRoads)
-                AddDottedLine(x0 + 8f, centre, x1 - 8f, centre, Palette.CenterLine);
+                AddDottedLine(x0 + 14f, centre, x1 - 14f, centre, Palette.CenterLine);
 
-            // Solid white edge lines, discontinued across the crossing
-            // road and its crosswalks.
             var edgeExclusions = _verticalRoads
-                .Select(road => (road.X0 - 68f, road.X1 + 68f)).ToList();
-            foreach (var (a, b) in SubtractIntervals(0f, Width, edgeExclusions))
+                .Select(road => (road.X0 - ApproachGeometry.EdgeLineExclusion,
+                                 road.X1 + ApproachGeometry.EdgeLineExclusion)).ToList();
+            foreach (var (a, b) in SubtractIntervals(BoundsX0, BoundsX1, edgeExclusions, 12f))
             {
                 EdgeLineSegmentCount++;
                 Static.AddRect(a, y0 + 8f, b, y0 + 13f, Palette.Line);
@@ -268,8 +363,11 @@ public sealed class City
             float centre = (x0 + x1) * 0.5f;
 
             var centreExclusions = _horizontalRoads
-                .Select(road => (road.Y0 - 82f, road.Y1 + 82f)).ToList();
-            foreach (var (a, b) in SubtractIntervals(0f, Height, centreExclusions))
+                .Select(road => (road.Y0 - ApproachGeometry.CentreLineExclusion,
+                                 road.Y1 + ApproachGeometry.CentreLineExclusion)).ToList();
+            foreach (var (a, b) in SubtractIntervals(
+                         BoundsY0, BoundsY1, centreExclusions,
+                         ApproachGeometry.MinimumCentreStub))
             {
                 CentreLineSegmentCount++;
                 Static.AddRect(centre - 7f, a, centre - 3f, b, Palette.CenterLine);
@@ -277,20 +375,24 @@ public sealed class City
             }
 
             foreach (var (y0, y1) in _horizontalRoads)
-                AddDottedLine(centre, y0 + 8f, centre, y1 - 8f, Palette.CenterLine);
+                AddDottedLine(centre, y0 + 14f, centre, y1 - 14f, Palette.CenterLine);
 
             var edgeExclusions = _horizontalRoads
-                .Select(road => (road.Y0 - 68f, road.Y1 + 68f)).ToList();
-            foreach (var (a, b) in SubtractIntervals(0f, Height, edgeExclusions))
+                .Select(road => (road.Y0 - ApproachGeometry.EdgeLineExclusion,
+                                 road.Y1 + ApproachGeometry.EdgeLineExclusion)).ToList();
+            foreach (var (a, b) in SubtractIntervals(BoundsY0, BoundsY1, edgeExclusions, 12f))
             {
                 EdgeLineSegmentCount++;
                 Static.AddRect(x0 + 8f, a, x0 + 13f, b, Palette.Line);
                 Static.AddRect(x1 - 13f, a, x1 - 8f, b, Palette.Line);
             }
         }
-
     }
 
+    /// <summary>
+    /// Dotted guidance line with the dot pattern centred on the segment,
+    /// so the gaps at both ends are equal (symmetric in the box).
+    /// </summary>
     private void AddDottedLine(float x0, float y0, float x1, float y1, Color4 colour)
     {
         var from = new Vector2(x0, y0);
@@ -298,16 +400,25 @@ public sealed class City
         float length = Vector2.Distance(from, to);
         if (length <= 0f) return;
         Vector2 direction = (to - from) / length;
-        for (float d = 0f; d < length; d += 26f)
+
+        const float dot = 12f;
+        const float gap = 10f;
+        int count = Math.Max(1, (int)MathF.Floor((length + gap) / (dot + gap)));
+        float used = count * dot + (count - 1) * gap;
+        float start = (length - used) * 0.5f;
+        for (int i = 0; i < count; i++)
         {
-            float end = MathF.Min(d + 14f, length);
-            Static.AddLine(from + direction * d, from + direction * end, 4f, colour);
+            float d = start + i * (dot + gap);
+            Static.AddLine(from + direction * d,
+                from + direction * MathF.Min(d + dot, length), 4f, colour);
         }
     }
 
-    /// <summary>Intervals of [start, end] left after removing exclusions.</summary>
+    /// <summary>Intervals of [start, end] left after removing exclusions,
+    /// dropping leftovers shorter than <paramref name="minimumLength"/>.</summary>
     private static List<(float Start, float End)> SubtractIntervals(
-        float start, float end, List<(float Start, float End)> exclusions)
+        float start, float end, List<(float Start, float End)> exclusions,
+        float minimumLength)
     {
         var result = new List<(float, float)> { (start, end) };
         foreach (var (exStart, exEnd) in exclusions)
@@ -325,24 +436,17 @@ public sealed class City
             }
             result = next;
         }
-        return result.Where(interval => interval.Item2 - interval.Item1 > 4f).ToList();
+        return result
+            .Where(interval => interval.Item2 - interval.Item1 >= minimumLength)
+            .ToList();
     }
 
     /// <summary>
     /// Generates one marking set for EVERY approach of EVERY
-    /// intersection, purely from the configured road lists. This is the
-    /// consistency rule (D-35): adding a road adds intersections, and
-    /// each new approach automatically gets an arrow, stop line, and
-    /// crosswalk. Nothing is layout-specific and nothing is silently
-    /// omitted; the self-test asserts 4 sets per intersection.
-    ///
-    /// Arrow sizing adapts to the free block length upstream of the
-    /// signal gantry: full 56 px arrow, scaled down to 28 px, and on
-    /// very short blocks (under ~190 px between intersection edges,
-    /// e.g. the 110 px vertical gap in 3x3) a compact 20 px chevron
-    /// placed at the least-cluttered spot in its own lane. Minimum
-    /// tested spacing is that 110 px gap; closer roads need a new
-    /// readability test, not silent omission.
+    /// intersection, purely from the configured road lists (D-35).
+    /// Stop lines and crosswalks use the compressed ApproachGeometry
+    /// distances; arrows are capped at 44x22 and anchored by distance
+    /// to their signal, clamped into the free block.
     /// </summary>
     private void BuildApproachMarkings()
     {
@@ -354,9 +458,16 @@ public sealed class City
             float yb = intersection.HorizontalRoad.Y1;
             float cx = intersection.CenterX;
             float cy = intersection.CenterY;
+            float lane = ApproachGeometry.LaneOffset;
+            float stopNear = ApproachGeometry.StopLineNear;
+            float stopFar = ApproachGeometry.StopLineFar;
+            float crossNear = ApproachGeometry.CrosswalkNear;
+            float crossFar = ApproachGeometry.CrosswalkFar;
 
             // Previous intersection far edge along each travel direction
-            // (or the map edge when this is the first intersection).
+            // (or the core edge when this is the first intersection; the
+            // extension beyond it is free road, so map-edge approaches
+            // still get a full anchored arrow).
             float westPrev = _verticalRoads
                 .Where(road => road.X1 < xa).Select(road => road.X1)
                 .DefaultIfEmpty(0f).Max();
@@ -369,44 +480,53 @@ public sealed class City
             float southPrev = _horizontalRoads
                 .Where(road => road.Y0 > yb).Select(road => road.Y0)
                 .DefaultIfEmpty(Height).Min();
+            bool westIsMapEdge = _verticalRoads.All(road => road.X1 >= xa);
+            bool eastIsMapEdge = _verticalRoads.All(road => road.X0 <= xb);
+            bool northIsMapEdge = _horizontalRoads.All(road => road.Y1 >= ya);
+            bool southIsMapEdge = _horizontalRoads.All(road => road.Y0 <= yb);
 
+            // Stop line spans the approach lane only, inside the edge
+            // line and clear of the centre line.
             ApproachMarkings.Add(MakeMarking(
                 intersection.Id, ApproachDirection.Eastbound,
-                laneCentre: new Vector2(0f, cy + 35f),
+                laneCentre: new Vector2(0f, cy + lane),
                 edgeAlongTravel: xa, prevEdgeAlongTravel: westPrev,
-                stopLine: (xa - 82f, cy + 4f, xa - 74f, yb - 4f),
-                crosswalk: (xa - 68f, ya + 6f, xa - 22f, yb - 6f)));
+                prevIsMapEdge: westIsMapEdge,
+                stopLine: (xa - stopFar, cy + 8f, xa - stopNear, yb - 16f),
+                crosswalk: (xa - crossFar, ya + 6f, xa - crossNear, yb - 6f)));
             ApproachMarkings.Add(MakeMarking(
                 intersection.Id, ApproachDirection.Westbound,
-                laneCentre: new Vector2(0f, cy - 35f),
+                laneCentre: new Vector2(0f, cy - lane),
                 edgeAlongTravel: -xb, prevEdgeAlongTravel: -eastPrev,
-                stopLine: (xb + 74f, ya + 4f, xb + 82f, cy - 4f),
-                crosswalk: (xb + 22f, ya + 6f, xb + 68f, yb - 6f)));
+                prevIsMapEdge: eastIsMapEdge,
+                stopLine: (xb + stopNear, ya + 16f, xb + stopFar, cy - 8f),
+                crosswalk: (xb + crossNear, ya + 6f, xb + crossFar, yb - 6f)));
             ApproachMarkings.Add(MakeMarking(
                 intersection.Id, ApproachDirection.Southbound,
-                laneCentre: new Vector2(cx - 35f, 0f),
+                laneCentre: new Vector2(cx - lane, 0f),
                 edgeAlongTravel: ya, prevEdgeAlongTravel: northPrev,
-                stopLine: (xa + 4f, ya - 82f, cx - 4f, ya - 74f),
-                crosswalk: (xa + 6f, ya - 68f, xb - 6f, ya - 22f)));
+                prevIsMapEdge: northIsMapEdge,
+                stopLine: (xa + 16f, ya - stopFar, cx - 8f, ya - stopNear),
+                crosswalk: (xa + 6f, ya - crossFar, xb - 6f, ya - crossNear)));
             ApproachMarkings.Add(MakeMarking(
                 intersection.Id, ApproachDirection.Northbound,
-                laneCentre: new Vector2(cx + 35f, 0f),
+                laneCentre: new Vector2(cx + lane, 0f),
                 edgeAlongTravel: -yb, prevEdgeAlongTravel: -southPrev,
-                stopLine: (cx + 4f, yb + 74f, xb - 4f, yb + 82f),
-                crosswalk: (xa + 6f, yb + 22f, xb - 6f, yb + 68f)));
+                prevIsMapEdge: southIsMapEdge,
+                stopLine: (cx + 8f, yb + stopNear, xb - 16f, yb + stopFar),
+                crosswalk: (xa + 6f, yb + crossNear, xb - 6f, yb + crossFar)));
         }
     }
 
     /// <summary>
     /// Places one approach arrow in travel coordinates: s increases in
     /// the direction of travel, the intersection edge is at
-    /// <paramref name="edgeAlongTravel"/>, the previous intersection's
-    /// far edge (or map edge) at <paramref name="prevEdgeAlongTravel"/>.
-    /// Preferred free interval is after the previous crosswalk
-    /// (prev + 76) and before this approach's signal gantry
-    /// (edge - 116). If that interval is too short, a compact chevron
-    /// is placed at the candidate position with the least overlap
-    /// against crosswalks, the gantry, and the intersection box.
+    /// <paramref name="edgeAlongTravel"/>. The arrow is capped at
+    /// 44x22 and anchored 117 px before the edge (just upstream of its
+    /// signal face), clamped into the free interval between the
+    /// previous crosswalk and its own face. Only a truly short block
+    /// (free interval under 24 px, e.g. the 110 px gap in 3x3) gets a
+    /// compact chevron, placed to avoid both crosswalks if possible.
     /// </summary>
     private static ApproachMarking MakeMarking(
         string intersectionId,
@@ -414,30 +534,43 @@ public sealed class City
         Vector2 laneCentre,
         float edgeAlongTravel,
         float prevEdgeAlongTravel,
+        bool prevIsMapEdge,
         (float X0, float Y0, float X1, float Y1) stopLine,
         (float X0, float Y0, float X1, float Y1) crosswalk)
     {
-        float freeStart = prevEdgeAlongTravel + 76f;
-        float freeEnd = edgeAlongTravel - 116f;
+        // Free interval: after the previous crosswalk (or unbounded
+        // extension road at the map edge) and before the signal face.
+        float freeStart = prevIsMapEdge
+            ? edgeAlongTravel - 400f
+            : prevEdgeAlongTravel + ApproachGeometry.CrosswalkFar + 2f;
+        float freeEnd = edgeAlongTravel
+            - ApproachGeometry.FaceCentreBeforeEdge
+            - ApproachGeometry.FaceThickness * 0.5f - 5f;
         float freeLength = freeEnd - freeStart;
 
         float arrowCentreAlong;
         float arrowLength;
         bool compact;
-        if (freeLength >= 32f)
+        if (freeLength >= 24f)
         {
-            arrowLength = MathF.Min(56f, freeLength - 8f);
-            arrowCentreAlong = (freeStart + freeEnd) * 0.5f;
+            arrowLength = MathF.Min(ApproachGeometry.ArrowMaxLength, freeLength - 4f);
+            float anchored = edgeAlongTravel - ApproachGeometry.ArrowCentreBeforeEdge;
+            arrowCentreAlong = Math.Clamp(
+                anchored,
+                freeStart + arrowLength * 0.5f + 2f,
+                freeEnd - arrowLength * 0.5f);
             compact = false;
         }
         else
         {
-            arrowLength = 20f;
+            arrowLength = 18f;
             compact = true;
             arrowCentreAlong = BestChevronCentre(edgeAlongTravel, prevEdgeAlongTravel);
         }
 
-        float arrowWidth = compact ? 24f : MathF.Max(22f, arrowLength * 0.5f);
+        float arrowWidth = compact
+            ? 20f
+            : Math.Clamp(arrowLength * 0.5f, 14f, ApproachGeometry.ArrowMaxWidth);
         Vector2 centre = direction switch
         {
             ApproachDirection.Eastbound => new Vector2(arrowCentreAlong, laneCentre.Y),
@@ -445,44 +578,48 @@ public sealed class City
             ApproachDirection.Southbound => new Vector2(laneCentre.X, arrowCentreAlong),
             _ => new Vector2(laneCentre.X, -arrowCentreAlong)
         };
-        Vector2 lane = direction switch
-        {
-            ApproachDirection.Eastbound => new Vector2(centre.X, laneCentre.Y),
-            ApproachDirection.Westbound => new Vector2(centre.X, laneCentre.Y),
-            ApproachDirection.Southbound => new Vector2(laneCentre.X, centre.Y),
-            _ => new Vector2(laneCentre.X, centre.Y)
-        };
 
         return new ApproachMarking(
-            intersectionId, direction, lane, centre,
-            arrowLength, arrowWidth, compact, stopLine, crosswalk);
+            intersectionId, direction, laneCentre with
+            {
+                X = direction is ApproachDirection.Eastbound or ApproachDirection.Westbound
+                    ? centre.X : laneCentre.X,
+                Y = direction is ApproachDirection.Southbound or ApproachDirection.Northbound
+                    ? centre.Y : laneCentre.Y
+            },
+            centre, arrowLength, arrowWidth, compact, stopLine, crosswalk);
     }
 
     private static float BestChevronCentre(float edge, float prevEdge)
     {
-        // Obstacle intervals in travel coordinates: previous crosswalk,
-        // own gantry (94 +/- 17 before the edge), own stop line and
-        // crosswalk, and the intersection box itself.
-        (float A, float B)[] obstacles =
+        // Obstacles in travel coordinates, weighted: crosswalks matter
+        // most (never paint the chevron on one if a gap exists), then
+        // the signal faces and stop lines at both ends of the segment.
+        (float A, float B, float Weight)[] obstacles =
         {
-            (prevEdge + 22f, prevEdge + 68f),
-            (edge - 111f, edge - 77f),
-            (edge - 82f, edge - 22f),
-            (edge, edge + 140f)
+            (prevEdge + ApproachGeometry.CrosswalkNear,
+             prevEdge + ApproachGeometry.CrosswalkFar, 10f),
+            (edge - ApproachGeometry.CrosswalkFar,
+             edge - ApproachGeometry.CrosswalkNear, 10f),
+            (prevEdge + ApproachGeometry.FaceCentreBeforeEdge - ApproachGeometry.FaceThickness * 0.5f,
+             prevEdge + ApproachGeometry.FaceCentreBeforeEdge + ApproachGeometry.FaceThickness * 0.5f, 1f),
+            (edge - ApproachGeometry.FaceCentreBeforeEdge - ApproachGeometry.FaceThickness * 0.5f,
+             edge - ApproachGeometry.FaceCentreBeforeEdge + ApproachGeometry.FaceThickness * 0.5f, 1f),
+            (edge - ApproachGeometry.StopLineFar, edge - ApproachGeometry.StopLineNear, 2f),
+            (edge, edge + RoadWidth, 10f)
         };
 
         float best = (prevEdge + edge) * 0.5f;
         float bestScore = float.MaxValue;
-        for (float c = prevEdge + 14f; c <= edge - 14f; c += 4f)
+        for (float c = prevEdge + 12f; c <= edge - 12f; c += 2f)
         {
             float score = 0f;
-            foreach (var (a, b) in obstacles)
+            foreach (var (a, b, weight) in obstacles)
             {
-                float overlap = MathF.Min(c + 10f, b) - MathF.Max(c - 10f, a);
-                if (overlap > 0f) score += overlap;
+                float overlap = MathF.Min(c + 9f, b) - MathF.Max(c - 9f, a);
+                if (overlap > 0f) score += overlap * weight;
             }
-            // Prefer positions a driver reads before the gantry.
-            score += MathF.Abs(c - (edge - 140f)) * 0.02f;
+            score += MathF.Abs(c - (prevEdge + edge) * 0.5f) * 0.01f;
             if (score < bestScore)
             {
                 bestScore = score;
@@ -511,10 +648,10 @@ public sealed class City
         Vector2 Point(float along, float across) =>
             centre + direction * along + side * across;
 
-        // Dark outline first (slightly larger), then the white arrow,
-        // so even a compact chevron over crosswalk bars stays readable.
+        // Dark outline first (slightly larger), then the softened white
+        // arrow, so even a compact chevron stays readable.
         foreach ((float grow, Color4 colour) in new[]
-                 { (2.5f, Palette.Road), (0f, Palette.Line) })
+                 { (2f, Palette.Road), (0f, Palette.Line) })
         {
             float hl = halfLength + grow;
             float hw = halfWidth + grow;
@@ -559,60 +696,37 @@ public sealed class City
         }
     }
 
-    private void AddStopLines(Intersection intersection)
+    private void AddStopLine(ApproachMarking marking)
     {
-        float xa = intersection.VerticalRoad.X0;
-        float xb = intersection.VerticalRoad.X1;
-        float ya = intersection.HorizontalRoad.Y0;
-        float yb = intersection.HorizontalRoad.Y1;
-        float cx = intersection.CenterX;
-        float cy = intersection.CenterY;
-
-        Static.AddRect(xa - 82f, cy + 4f, xa - 74f, yb - 4f, Palette.Line); // eastbound
-        Static.AddRect(xb + 74f, ya + 4f, xb + 82f, cy - 4f, Palette.Line); // westbound
-        Static.AddRect(xa + 4f, ya - 82f, cx - 4f, ya - 74f, Palette.Line); // southbound
-        Static.AddRect(cx + 4f, yb + 74f, xb - 4f, yb + 82f, Palette.Line); // northbound
+        var (x0, y0, x1, y1) = marking.StopLine;
+        Static.AddRect(x0, y0, x1, y1, Palette.Line);
     }
 
-    private void AddCrossings(float xa, float xb, float ya, float yb)
+    /// <summary>
+    /// Continental crosswalk bars drawn from the marking record: bars
+    /// run parallel to travel across the record rect, with no
+    /// transverse frame lines (removed in Layer 07; the frame fought
+    /// the stop line and edge lines at this scale).
+    /// </summary>
+    private void AddCrosswalk(ApproachMarking marking)
     {
-        float cx = (xa + xb) * 0.5f;
-        float cy = (ya + yb) * 0.5f;
+        var (x0, y0, x1, y1) = marking.Crosswalk;
+        bool horizontalTravel = marking.Direction
+            is ApproachDirection.Eastbound or ApproachDirection.Westbound;
 
         for (int i = -2; i <= 2; i++)
         {
-            float ox = cx + i * 26f;
-            float oy = cy + i * 26f;
-
-            Static.AddRect(ox - 6.5f, ya - 68f, ox + 6.5f, ya - 22f, Palette.Line);
-            Static.AddRect(ox - 6.5f, yb + 22f, ox + 6.5f, yb + 68f, Palette.Line);
-            Static.AddRect(xa - 68f, oy - 6.5f, xa - 22f, oy + 6.5f, Palette.Line);
-            Static.AddRect(xb + 22f, oy - 6.5f, xb + 68f, oy + 6.5f, Palette.Line);
+            float offset = i * 26f;
+            if (horizontalTravel)
+            {
+                float cy = (y0 + y1) * 0.5f + offset;
+                Static.AddRect(x0, cy - 6f, x1, cy + 6f, Palette.Line);
+            }
+            else
+            {
+                float cx = (x0 + x1) * 0.5f + offset;
+                Static.AddRect(cx - 6f, y0, cx + 6f, y1, Palette.Line);
+            }
         }
-
-        // Transverse boundary lines closing each continental crosswalk
-        // (ladder style), so the crossing area reads as one marked zone.
-        Static.AddRect(xa + 6f, ya - 68f, xb - 6f, ya - 64f, Palette.Line);
-        Static.AddRect(xa + 6f, ya - 26f, xb - 6f, ya - 22f, Palette.Line);
-        Static.AddRect(xa + 6f, yb + 22f, xb - 6f, yb + 26f, Palette.Line);
-        Static.AddRect(xa + 6f, yb + 64f, xb - 6f, yb + 68f, Palette.Line);
-        Static.AddRect(xa - 68f, ya + 6f, xa - 64f, yb - 6f, Palette.Line);
-        Static.AddRect(xa - 26f, ya + 6f, xa - 22f, yb - 6f, Palette.Line);
-        Static.AddRect(xb + 22f, ya + 6f, xb + 26f, yb - 6f, Palette.Line);
-        Static.AddRect(xb + 64f, ya + 6f, xb + 68f, yb - 6f, Palette.Line);
-    }
-
-    private bool InsideAnyVerticalRoad(float a, float b)
-    {
-        foreach (var (x0, x1) in _verticalRoads)
-            if (a < x1 - 13f && b > x0 + 13f) return true;
-        return false;
-    }
-
-    private bool InsideAnyHorizontalRoad(float a, float b)
-    {
-        foreach (var (y0, y1) in _horizontalRoads)
-            if (a < y1 - 13f && b > y0 + 13f) return true;
-        return false;
     }
 }

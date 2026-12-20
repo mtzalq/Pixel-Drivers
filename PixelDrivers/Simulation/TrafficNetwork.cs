@@ -19,12 +19,18 @@ namespace PixelDrivers.Simulation;
 /// </summary>
 public sealed class TrafficNetwork
 {
-    private const float LaneOffset = 35f;
-    private const float OutsideMargin = 60f;
+    private const float LaneOffset = ApproachGeometry.LaneOffset;
 
-    // The crossing begins 68 px before the intersecting road. Stop the
-    // front bumper 10 px before that crossing; route distance is the centre.
-    private const float StopCentreBeforeRoad = 68f + 10f + Car.Length * 0.5f;
+    // Routes run far into the drawn extension beyond the core so cars
+    // can spawn/despawn off-screen at any fill-window aspect; the
+    // simulation picks the actual spawn/despawn points from the
+    // current visible world rect.
+    private const float OutsideMargin = City.Extension;
+
+    // Shared approach geometry: stopped bumper 62 px before the road
+    // edge (clear of crosswalk and signal face); route distance is
+    // measured at the car centre.
+    private const float StopCentreBeforeRoad = ApproachGeometry.StopCentreBeforeRoad;
 
     public TrafficNetwork(City city)
     {

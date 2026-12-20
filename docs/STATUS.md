@@ -42,6 +42,73 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
+## Layer 07 intersection visual polish awaiting Wenza test
+
+- `feature/07-intersection-visual-polish` is implemented from
+  `feature/06-consistent-road-markings` (`7f85198`) and is not merged.
+  Final state: awaiting Wenza's visual test/approval. Next after
+  approval: the Graphics lecture algorithms layer (not turning yet).
+- Responsive fill-window replaces letterboxing (D-37 supersedes
+  D-34): `Graphics/VisibleWorldRect.cs` keeps the 1600x1000 core safe
+  area always fully visible and undistorted and grows the visible
+  world rect along the spare axis; the GL viewport always covers the
+  whole framebuffer, so there are no bars, frames, or empty margins
+  at any size. Ground, blocks, sidewalks, segmented curbs, roads,
+  centre/edge lines, and buildings continue 1700 px beyond the core;
+  the extension adds no intersections and no signals. Buildings sit
+  on an absolute seeded grid (same building wherever the window
+  reveals it), narrow blocks get one centred scaled building, roof
+  squares vary or drop, and the lightest building colour is darkened.
+  Routes run into the extension; cars spawn/despawn 90 px outside the
+  visible rect and the extension is prepopulated at startup and when
+  a resize reveals new city, so nothing pops in at the frame edge.
+  Trade-off: beyond aspects of roughly 0.35-5.2 the drawn extension
+  ends and only the ground colour fills; prepopulated cars appear in
+  newly revealed city on resize expansion instead of fading in.
+- Signal faces are compact 56x22 strips centred 74 px before the road
+  edge, lamps r8 at 18 px offsets, over their own lane only. Halo,
+  white chevron tabs, and visor lip are removed; the mast arm is
+  aligned with the face centre from a post on the driver's right
+  sidewalk; shadow is a subtle dark offset. One fixed size at every
+  density. Reviewer finding fixed: the old density scaling never
+  applied because `Build` called `GetFaces` once per intersection
+  (count always 1); faces are now generated once for the full list.
+- Shared `Scene/ApproachGeometry.cs` compresses every approach:
+  crosswalk 8-44 px before the edge (continental bars, transverse
+  frame removed), stop line 52-58 (6 px, inside the edge line),
+  stopped bumper 62 (clear of the crosswalk), face spanning 63-85
+  (occludes neither leader nor stop line), arrow capped 44x22
+  anchored 117 px before the edge and clamped into the free block
+  (full arrows at map edges; compact chevron only on truly short
+  blocks, off crosswalks where possible). In a 180 px segment the
+  opposing face centres are 32 px apart longitudinally, so the 22 px
+  faces stay separate. Curbs are segmented excluding crossing roads,
+  centre-line stubs under 40 px are suppressed, the dotted box
+  extension is centred symmetrically, white is softened, and
+  curb/sidewalk definition is strengthened. Drawn stop lines and
+  crosswalks come from the generated `ApproachMarking` records.
+- Reviewer findings during development, all fixed and re-tested:
+  (1) signal density scaling dead code (above); (2) first building
+  pass shifted buildings to fit narrow blocks and neighbours
+  overlapped/touched - placement now never shifts, narrow blocks get
+  a centred scaled building, squashed cells become setback, and the
+  self-test asserts no building overlaps another or a road;
+  (3) spawn/despawn at the old fixed route ends would pop cars in at
+  wide/tall frame edges - spawn/despawn now follow the visible rect
+  with prepopulation, asserted pop-in/pop-out free.
+- Verified 2026-12-20 on this branch: build 0 warnings/0 errors;
+  self-test PASS in 1x1/2x2/3x2/4x2/3x3 (consistency counts
+  4/16/24/32/36 approaches, compact chevrons only in 3x3 = 12, layout
+  contract order/distances/caps, visible-rect math, off-screen
+  spawn/despawn at 1920x800, 900x1300, 640x400 with 0 pop-ins and
+  0 pop-outs, resize-expansion prepopulation; logic soaks 0 overlap,
+  0 red crossings, 0 stopped-in-box, 0 conflicts). Xvfb screenshots
+  inspected: 1x1, 2x2, 3x2, 4x2, 4x2 segment zoom, and resize
+  1920x800 / 900x1300 / 640x400 - full-fill, undistorted, extension
+  city and cars to every frame edge, faces separate in the segment.
+- If Wenza rejects this layer, return to
+  `feature/06-consistent-road-markings`; `main` is unchanged.
+
 ## Consistent-road-markings branch awaiting Wenza test
 
 - `feature/06-consistent-road-markings` is implemented from
@@ -262,17 +329,17 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/06-consistent-road-markings` in Visual Studio:
+Wenza tests `feature/07-intersection-visual-polish` in Visual Studio:
 Git > Fetch, Git > Manage Branches, check out
-`origin/feature/06-consistent-road-markings` as a new local branch,
-press F5 (default one intersection), then optionally reapply his
-6- or 8-intersection `City` layout code in `MainWindow.cs` and check
-every approach has an arrow and each segment's two faces sit in
-opposite lane halves beside their own stop lines. His local layout
-commit remains on `feature/03-signal-clarity-scaling` and is not lost.
+`origin/feature/07-intersection-visual-polish` as a new local branch,
+press F5 (default one intersection), resize the window wide and tall
+(the city should fill the frame with more city, never bars or
+stretch), then optionally reapply his 6- or 8-intersection `City`
+layout code in `MainWindow.cs` and check the compact signal strips,
+compressed crosswalk/stop-line spacing, and segment face separation.
 Merge only after his approval; if rejected, check out
-`feature/02-single-intersection-traffic`. Turning routes remain a
-proposal and must not start before that approval.
+`feature/06-consistent-road-markings`. After approval, the next layer
+is Graphics lecture algorithms; turning routes remain a proposal.
 
 ## Handoff checklist
 
