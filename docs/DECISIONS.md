@@ -22,3 +22,9 @@ Anything not listed here is a proposal, not a decision.
 | D-16 | Each member pushes their own understood contribution; no GitHub push without explicit agreement on exact content |
 | D-17 | The default city layout contains one horizontal road, one vertical road, and one intersection |
 | D-18 | Intersections are generated from configured road segments; each intersection owns an independent traffic signal clock |
+| D-19 | The later local lane-network attempt that kept the 2x2 city was rejected after Wenza's test and must not be merged or pushed as the approved step |
+| D-20 | Traffic movement work builds on `feature/configurable-intersections`, preserving its configurable City/Intersection model and independent signal clocks |
+| D-21 | Each traffic step must be visibly testable together: right-hand lane centring, braking/stopping, queueing, safe spawning, and no overlap |
+| D-22 | Revised traffic work is pushed as a separate branch/snapshot for Wenza to fetch and test in Visual Studio; `main`, the original baseline, and `feature/configurable-intersections` remain preserved, with no merge to `main` before Wenza tests and approves |
+| D-23 | Record every new decision in the appropriate existing project file; create and index a new Markdown file only when no existing file fits |
+| D-24 | Signal timing includes an all-red clearance interval after yellow for each axis |

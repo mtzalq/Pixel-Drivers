@@ -1,23 +1,61 @@
 # Project Status
 
-Last updated: 2026-12-17
+Last updated: 2026-12-20
 
 ## Working now
 
 - OpenTK window and OpenGL 3.3 core rendering.
 - Vertex and fragment shaders with model/view/projection matrices.
-- Configurable city road lists; the default map has one horizontal road, one vertical road, and one intersection.
-- City blocks, roads, sidewalks, lane lines, crossings, and buildings are generated from the configured road layout.
-- Each intersection owns an independent 20-second traffic signal clock.
-- Cars are generated on configured roads, stop before the nearest red/yellow intersection ahead, and keep spacing from the vehicle ahead.
+- Configurable city road lists preserved from
+  `feature/configurable-intersections`; the default map has one horizontal
+  road, one vertical road, and one intersection.
+- `Scene/Intersection.cs` models each crossing explicitly. City generates
+  intersections from configured road pairs, and every intersection owns an
+  independent signal clock (later intersections are phase-staggered).
+- City blocks, roads, sidewalks, lane lines, crossings, stop lines, and
+  buildings are generated from the configured road layout.
+- Four straight right-hand routes for the default intersection. Cars are
+  centred in their lanes, not on centre or edge lines. Routes carry one
+  stop point per configured intersection they pass, so adding roads later
+  is network configuration rather than a rewrite of car logic.
+- Real acceleration and braking. Cars brake to a stop before the crossing
+  on red, resume on green, and queue behind the car ahead with a visible
+  gap instead of overlapping or passing through it.
+- Signal cycle per intersection: green, yellow, all-red for each axis. A
+  car proceeds on yellow only when too close to stop and able to cross the
+  stop line before yellow ends; all-red lets it clear.
+- Safe spawning through a clear entry only; cars despawn at exits instead
+  of wrapping to the opposite edge. Initial cars are deterministic, so
+  north-south queues form and discharge soon after launch.
 - `Esc` closes the window.
+- Headless logic self-test: `dotnet run --project PixelDrivers -- --self-test`
+  simulates ten minutes and checks queue gaps, red crossings, conflict
+  points, queue formation/discharge, and spawn/despawn.
+- Verified 2026-12-20: build succeeded with 0 warnings/0 errors; self-test
+  PASS over 600 simulated seconds (minimum bumper gap 16.0 px, 0 overlap
+  violations, 0 red crossings, 0 conflict violations, queues discharged,
+  366 spawned and 366 despawned). Xvfb screenshots at about 3s and 12s
+  showed one intersection, centred right-hand lanes, four signal heads,
+  and visible queues without overlap. Wenza's Visual Studio test is still
+  the acceptance test.
+
+## Rejected attempt
+
+- A later local lane-network attempt kept the original
+  two-horizontal/two-vertical city; Wenza tested and rejected it because
+  cars appeared to run on lane lines, did not stop properly, and
+  overlapped. It was not merged and must not be pushed as this step.
+- This branch instead builds on `feature/configurable-intersections`
+  (4176ae7), preserving that branch as a snapshot.
 
 ## Missing or incomplete
 
-- The current implementation has not yet been built or visually tested after the configurable-intersection refactor.
+- Cars do not turn yet; routes are straight only in this step.
 - Rendering uses only `PrimitiveType.Triangles`; at least four primitive types are required.
 - Reflection or shearing is not yet clearly demonstrated.
-- Pedestrians, cloud shadows, HUD/statistics, Rush Hour, and controls beyond `Esc` are not implemented.
+- Pedestrians, cloud shadows, HUD/statistics, Rush Hour, and controls
+  beyond `Esc` are not implemented.
+- Deferred proposals in `docs/ADDITIONAL-FEATURES.md` remain proposals.
 - Final report, screenshots, and submission package are pending.
 
 ## Approved direction
@@ -27,12 +65,17 @@ Last updated: 2026-12-17
 - Innovations: hand-drawn statistics HUD and Rush Hour.
 - Main bonus: cars stop behind the vehicle ahead.
 - No pathfinding, textures/images, sound, 3D, complex particles, or day/night mode in the first complete version.
-- Default layout is one intersection; future layouts are formed by adding/removing road segments in the city configuration.
+- Default layout is one intersection; future layouts are formed by
+  adding/removing road segments in the city configuration.
 - Every intersection has its own independent signal clock.
+- Implement one visible, testable feature at a time; Wenza tests each
+  feature before the next. Keep snapshots reversible and do not merge to
+  `main` before Wenza's test.
 
 ## Next step
 
-Build and run this branch in Visual Studio. Verify the one-intersection default visually, then temporarily add a second road segment to each road list and verify that four intersections render and control traffic independently.
+Wenza tests `feature/single-intersection-traffic` from Visual Studio.
+Only after that: turning routes.
 
 ## Handoff checklist
 

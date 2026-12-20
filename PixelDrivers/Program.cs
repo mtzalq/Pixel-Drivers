@@ -6,8 +6,13 @@ namespace PixelDrivers;
 
 public static class Program
 {
-    public static void Main()
+    public static void Main(string[] args)
     {
+        if (args.Contains("--self-test"))
+        {
+            Environment.Exit(Simulation.SelfTest.Run());
+        }
+
         var gws = GameWindowSettings.Default;
         var nws = new NativeWindowSettings
         {

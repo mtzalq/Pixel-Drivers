@@ -41,9 +41,18 @@ public sealed class City
         _verticalRoads = verticalRoads.OrderBy(road => road.X0).ToList();
         _horizontalRoads = horizontalRoads.OrderBy(road => road.Y0).ToList();
 
+        int number = 1;
         foreach (var vertical in _verticalRoads)
         foreach (var horizontal in _horizontalRoads)
-            Intersections.Add(new Intersection(vertical, horizontal));
+        {
+            // Independent clocks; later intersections are staggered so
+            // adding roads does not make every signal change together.
+            Intersections.Add(new Intersection(
+                vertical, horizontal,
+                $"intersection-{number}",
+                initialSignalPhaseSeconds: (number - 1) * 5f));
+            number++;
+        }
 
         Build();
     }
@@ -118,6 +127,7 @@ public sealed class City
 
         foreach (Intersection intersection in Intersections)
         {
+            AddStopLines(intersection);
             AddCrossings(
                 intersection.VerticalRoad.X0,
                 intersection.VerticalRoad.X1,
@@ -151,29 +161,40 @@ public sealed class City
     private void AddBuildings(float x0, float y0, float x1, float y1)
     {
         var random = new Random((int)(x0 * 31 + y0 * 17 + 7));
-        float x = x0 + 24f;
-        float maxHeight = y1 - 12f - (y0 + 26f);
-        if (maxHeight < 60f) return;
 
-        while (true)
+        for (float by = y0 + 28f; by + 76f < y1 - 20f; by += 118f)
         {
-            float w = random.Next(96, 151);
-            float h = MathF.Min(random.Next(92, 153), maxHeight);
-            if (x + w > x1 - 24f) break;
+            for (float bx = x0 + 28f; bx + 86f < x1 - 20f; bx += 138f)
+            {
+                float w = MathF.Min(random.Next(92, 126), x1 - 24f - bx);
+                float h = MathF.Min(random.Next(78, 102), y1 - 24f - by);
+                if (w < 54f || h < 48f) continue;
 
-            float by = y0 + 26f + random.Next(0, 9);
-            Color4 colour = Palette.Buildings[random.Next(Palette.Buildings.Length)];
-
-            Static.AddRect(x, by, x + w, by + h, colour);
-            Static.AddLine(new Vector2(x, by), new Vector2(x + w, by), 3f, Palette.Curb);
-            Static.AddLine(new Vector2(x + w, by), new Vector2(x + w, by + h), 3f, Palette.Curb);
-            Static.AddLine(new Vector2(x + w, by + h), new Vector2(x, by + h), 3f, Palette.Curb);
-            Static.AddLine(new Vector2(x, by + h), new Vector2(x, by), 3f, Palette.Curb);
-            Static.AddRect(x + w * 0.22f, by + h * 0.26f,
-                x + w * 0.44f, by + h * 0.50f, Palette.Curb);
-
-            x += w + random.Next(18, 35);
+                Color4 colour = Palette.Buildings[random.Next(Palette.Buildings.Length)];
+                Static.AddRect(bx, by, bx + w, by + h, colour);
+                Static.AddLine(new Vector2(bx, by), new Vector2(bx + w, by), 3f, Palette.Curb);
+                Static.AddLine(new Vector2(bx + w, by), new Vector2(bx + w, by + h), 3f, Palette.Curb);
+                Static.AddLine(new Vector2(bx + w, by + h), new Vector2(bx, by + h), 3f, Palette.Curb);
+                Static.AddLine(new Vector2(bx, by + h), new Vector2(bx, by), 3f, Palette.Curb);
+                Static.AddRect(bx + w * 0.22f, by + h * 0.26f,
+                    bx + w * 0.44f, by + h * 0.50f, Palette.Curb);
+            }
         }
+    }
+
+    private void AddStopLines(Intersection intersection)
+    {
+        float xa = intersection.VerticalRoad.X0;
+        float xb = intersection.VerticalRoad.X1;
+        float ya = intersection.HorizontalRoad.Y0;
+        float yb = intersection.HorizontalRoad.Y1;
+        float cx = intersection.CenterX;
+        float cy = intersection.CenterY;
+
+        Static.AddRect(xa - 82f, cy + 4f, xa - 74f, yb - 4f, Palette.Line); // eastbound
+        Static.AddRect(xb + 74f, ya + 4f, xb + 82f, cy - 4f, Palette.Line); // westbound
+        Static.AddRect(xa + 4f, ya - 82f, cx - 4f, ya - 74f, Palette.Line); // southbound
+        Static.AddRect(cx + 4f, yb + 74f, xb - 4f, yb + 82f, Palette.Line); // northbound
     }
 
     private void AddCrossings(float xa, float xb, float ya, float yb)
