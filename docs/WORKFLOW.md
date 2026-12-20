@@ -49,7 +49,8 @@ baseline + configurable intersections + single-intersection traffic = main
 | 0 | `baseline/original` | Original foundation | Preserved; never overwrite |
 | 1 | `feature/configurable-intersections` | Configurable roads and explicit intersections | Preserved snapshot; included in `main` |
 | 2 | `feature/single-intersection-traffic` | Centred lanes, braking, queues, safe spawn/despawn | Tested and accepted by Wenza; merged into `main` |
-| 3 | `feature/signal-clarity-scaling` | Clear approach signals and multi-intersection scaling checks | Revised after Wenza rejected side-mounted heads; awaiting Wenza retest, not merged |
+| 3 | `feature/signal-clarity-scaling` | Clear approach signals and multi-intersection scaling checks | Wenza retested and rejected the small head + stop-line strip; preserved, not merged; Wenza's local layout commit lives on this branch in his clone |
+| 4 | `feature/signal-wide-yellow` | Wide full-road gantry signals, yellow dilemma-zone behaviour, MUTCD road markings | Implemented from layer 3; awaiting Wenza test, not merged |
 | Next | `feature/<name>` | One new visible feature layer | Proposal until Wenza approves starting it |
 
 ### Layer rules

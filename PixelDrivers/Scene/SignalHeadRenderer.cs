@@ -4,22 +4,24 @@ using PixelDrivers.Graphics;
 namespace PixelDrivers.Scene;
 
 /// <summary>
-/// Draws one far-side overhead traffic-signal face for every approach.
+/// Draws one wide far-side overhead traffic-signal gantry for every
+/// approach.
 ///
-/// Research-backed convention: MUTCD 4D.05 notes that primary signal
-/// faces located overhead on the far side of an intersection, centred
-/// over the through lane they control, operate more safely than
-/// roadside post-mounted faces. This renderer adapts that layout to the
-/// top-down view: a mast arm reaches from the far-side sidewalk corner
-/// over the approach lane, and the signal capsule is centred over that
-/// lane, directly in front of approaching cars. Its face plane is
-/// perpendicular to travel, so the lamps are arranged across the lane.
-/// From the driver's point of view the order is red (left), yellow
-/// (centre), green (right), matching a horizontal signal face.
+/// Wenza rejected both the small side-mounted heads and the later small
+/// far-side capsule plus coloured stop-line strip: in the top-down view
+/// the strip read as a separate bar and the head itself was too small.
+/// This version removes the strip entirely. Each dark backplate spans
+/// almost the full width of the road it controls, on the far side of the
+/// intersection and directly in front of approaching cars, supported by
+/// a gantry beam with a post on each sidewalk. Three large lamps sit
+/// across that width; from the driver's point of view the order is red
+/// (left), yellow (centre), green (right), matching a horizontal signal
+/// face. MUTCD 4D.05 likewise favours far-side overhead faces centred
+/// over the controlled lanes over roadside post-mounted faces.
 ///
-/// A short bar in the active colour overlays each approach's stop line.
-/// That top-down cue ties the far-side head back to the exact lane that
-/// must stop, without drawing a wall across the road.
+/// The gantry is drawn after the cars with a small offset shadow, so it
+/// reads as overhead infrastructure rather than a wall painted on the
+/// asphalt, while a car passing underneath is hidden only briefly.
 /// </summary>
 public static class SignalHeadRenderer
 {
@@ -35,13 +37,13 @@ public static class SignalHeadRenderer
     {
         batch.Clear();
 
-        // Slightly smaller heads in dense layouts, while keeping the lamps
-        // readable in the fixed 1600x1000 world.
+        // Keep the full road-width span in every layout; only the depth
+        // and lamp size shrink slightly when intersections are dense.
         float scale = intersections.Count switch
         {
             <= 1 => 1.00f,
-            <= 4 => 0.92f,
-            _ => 0.84f
+            <= 4 => 0.94f,
+            _ => 0.88f
         };
 
         foreach (Intersection intersection in intersections)
@@ -57,56 +59,32 @@ public static class SignalHeadRenderer
             int eastWest = State(signals.EastWestGreen, signals.EastWestYellow);
             int northSouth = State(signals.NorthSouthGreen, signals.NorthSouthYellow);
 
-            // Lane centres are 35 px from the road centre in right-hand
-            // traffic. Each head is beyond the far crossing (which ends
-            // 68 px from the intersection edge), centred over its lane.
-            // The mast-arm pole stands on the far-side right-hand corner
-            // from the approaching driver's point of view.
+            // Each gantry sits beyond the far crossing (which ends 68 px
+            // from the intersection edge) and is centred on the road it
+            // controls, spanning nearly its whole 140 px width.
             AddApproach(
                 batch, Approach.Eastbound, eastWest, scale,
-                headCentre: new Vector2(xb + 88f, cy + 35f),
-                poleBase: new Vector2(xb + 88f, yb + 20f),
-                stopBarMin: new Vector2(xa - 85f, cy + 7f),
-                stopBarMax: new Vector2(xa - 71f, yb - 7f));
+                headCentre: new Vector2(xb + 90f, cy));
             AddApproach(
                 batch, Approach.Westbound, eastWest, scale,
-                headCentre: new Vector2(xa - 88f, cy - 35f),
-                poleBase: new Vector2(xa - 88f, ya - 20f),
-                stopBarMin: new Vector2(xb + 71f, ya + 7f),
-                stopBarMax: new Vector2(xb + 85f, cy - 7f));
+                headCentre: new Vector2(xa - 90f, cy));
             AddApproach(
                 batch, Approach.Southbound, northSouth, scale,
-                headCentre: new Vector2(cx - 35f, yb + 88f),
-                poleBase: new Vector2(xa - 20f, yb + 88f),
-                stopBarMin: new Vector2(xa + 7f, ya - 85f),
-                stopBarMax: new Vector2(cx - 7f, ya - 71f));
+                headCentre: new Vector2(cx, yb + 90f));
             AddApproach(
                 batch, Approach.Northbound, northSouth, scale,
-                headCentre: new Vector2(cx + 35f, ya - 88f),
-                poleBase: new Vector2(xb + 20f, ya - 88f),
-                stopBarMin: new Vector2(cx + 7f, yb + 71f),
-                stopBarMax: new Vector2(xb - 7f, yb + 85f));
+                headCentre: new Vector2(cx, ya - 90f));
         }
     }
 
     private static int State(bool green, bool yellow) => green ? 2 : (yellow ? 1 : 0);
-
-    private static Color4 ActiveColour(int state) => state switch
-    {
-        0 => Palette.Red,
-        1 => Palette.Yellow,
-        _ => Palette.Green
-    };
 
     private static void AddApproach(
         ShapeBatch batch,
         Approach approach,
         int state,
         float scale,
-        Vector2 headCentre,
-        Vector2 poleBase,
-        Vector2 stopBarMin,
-        Vector2 stopBarMax)
+        Vector2 headCentre)
     {
         Vector2 direction = approach switch
         {
@@ -119,51 +97,81 @@ public static class SignalHeadRenderer
 
         // Screen Y grows downward. This is the driver's left-hand side:
         // eastbound -> north, westbound -> south, southbound -> east,
-        // northbound -> west.
+        // northbound -> west. The gantry's long axis runs from the
+        // driver's right to left, across the whole road.
         Vector2 driverLeft = new(direction.Y, -direction.X);
         bool horizontalTravel = approach is Approach.Eastbound or Approach.Westbound;
 
-        // Coloured stop-line bar for this approach only.
-        batch.AddRect(stopBarMin, stopBarMax, ActiveColour(state));
-
-        // Mast arm from the far-side corner pole to above the lane, with
-        // a visible pole base on the sidewalk.
-        batch.AddLine(poleBase, headCentre, 7f * scale, Palette.Housing);
-        batch.AddCircle(poleBase, 8f * scale, 16, Palette.Housing);
-        batch.AddCircle(poleBase, 3.5f * scale, 12, Palette.Curb);
-
-        // Dark backplate/capsule. Its long axis is across the lane,
-        // perpendicular to travel: vertical for east/west approaches and
-        // horizontal for north/south approaches.
-        float length = 62f * scale;
-        float thickness = 27f * scale;
-        float halfLength = length * 0.5f;
+        float span = City.RoadWidth - 8f;          // nearly the full road width
+        float thickness = 34f * scale;             // depth along travel
+        float halfSpan = span * 0.5f;
         float halfThickness = thickness * 0.5f;
 
-        if (horizontalTravel)
-        {
-            batch.AddRoundedRect(
-                headCentre.X - halfThickness, headCentre.Y - halfLength,
-                headCentre.X + halfThickness, headCentre.Y + halfLength,
-                9f * scale, Palette.Housing);
-        }
-        else
-        {
-            batch.AddRoundedRect(
-                headCentre.X - halfLength, headCentre.Y - halfThickness,
-                headCentre.X + halfLength, headCentre.Y + halfThickness,
-                9f * scale, Palette.Housing);
-        }
+        Vector2 leftEnd = headCentre + driverLeft * halfSpan;
+        Vector2 rightEnd = headCentre - driverLeft * halfSpan;
+
+        // Gantry beam behind the backplate, reaching past both road edges
+        // to a post base on each sidewalk.
+        Vector2 beamOffset = direction * (halfThickness + 5f * scale);
+        Vector2 leftPost = leftEnd + driverLeft * 16f + beamOffset;
+        Vector2 rightPost = rightEnd - driverLeft * 16f + beamOffset;
+        batch.AddLine(leftPost, rightPost, 8f * scale, Palette.Housing);
+        batch.AddCircle(leftPost, 9f * scale, 16, Palette.Housing);
+        batch.AddCircle(rightPost, 9f * scale, 16, Palette.Housing);
+        batch.AddCircle(leftPost, 4f * scale, 12, Palette.Curb);
+        batch.AddCircle(rightPost, 4f * scale, 12, Palette.Curb);
+
+        // Offset shadow, then the wide dark backplate itself.
+        Vector2 shadowCentre = headCentre + new Vector2(5f, 7f);
+        AddBackplate(batch, shadowCentre, horizontalTravel, halfSpan, halfThickness, scale, Palette.Curb);
+        AddBackplate(batch, headCentre, horizontalTravel, halfSpan, halfThickness, scale, Palette.Housing);
 
         Color4 red = state == 0 ? Palette.Red : Palette.LightOff;
         Color4 yellow = state == 1 ? Palette.Yellow : Palette.LightOff;
         Color4 green = state == 2 ? Palette.Green : Palette.LightOff;
-        float lampRadius = 8f * scale;
-        float lampOffset = 20f * scale;
+        float lampRadius = 12.5f * scale;
+        float lampOffset = 42f;
+
+        // Pale halo behind the active lamp so the state reads at a glance
+        // even in the dense layouts.
+        Vector2 activeCentre = state switch
+        {
+            0 => headCentre + driverLeft * lampOffset,
+            1 => headCentre,
+            _ => headCentre - driverLeft * lampOffset
+        };
+        batch.AddCircle(activeCentre, lampRadius + 4.5f * scale, 20, Palette.Line);
 
         // Driver's view: red left, yellow centre, green right.
-        batch.AddCircle(headCentre + driverLeft * lampOffset, lampRadius, 18, red);
-        batch.AddCircle(headCentre, lampRadius, 18, yellow);
-        batch.AddCircle(headCentre - driverLeft * lampOffset, lampRadius, 18, green);
+        batch.AddCircle(headCentre + driverLeft * lampOffset, lampRadius, 20, red);
+        batch.AddCircle(headCentre, lampRadius, 20, yellow);
+        batch.AddCircle(headCentre - driverLeft * lampOffset, lampRadius, 20, green);
+    }
+
+    private static void AddBackplate(
+        ShapeBatch batch,
+        Vector2 centre,
+        bool horizontalTravel,
+        float halfSpan,
+        float halfThickness,
+        float scale,
+        Color4 colour)
+    {
+        // Long axis across the road, perpendicular to travel: vertical for
+        // east/west approaches, horizontal for north/south approaches.
+        if (horizontalTravel)
+        {
+            batch.AddRoundedRect(
+                centre.X - halfThickness, centre.Y - halfSpan,
+                centre.X + halfThickness, centre.Y + halfSpan,
+                10f * scale, colour);
+        }
+        else
+        {
+            batch.AddRoundedRect(
+                centre.X - halfSpan, centre.Y - halfThickness,
+                centre.X + halfSpan, centre.Y + halfThickness,
+                10f * scale, colour);
+        }
     }
 }

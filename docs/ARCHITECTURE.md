@@ -41,12 +41,12 @@ Pixel-Drivers/
 - `Graphics/Renderer.cs`: VAO/VBO and OpenGL draw calls.
 - `Graphics/Shader.cs`: shader loading/compilation and uniforms.
 - `Graphics/ShapeBatch.cs`: hand-written shape vertex generation.
-- `Scene/City.cs`: configurable road lists; generates blocks/buildings and one `Intersection` per horizontal/vertical road pair.
+- `Scene/City.cs`: configurable road lists; generates blocks/buildings, one `Intersection` per horizontal/vertical road pair, rounded curb corners, and MUTCD-style markings (double yellow centre line with dotted box extension, discontinued white edge lines, stop lines, continental crosswalks with boundaries, approach arrows where block length allows).
 - `Scene/Intersection.cs`: one crossing and its independent `SignalClock`.
-- `Scene/SignalHeadRenderer.cs`: draws one far-side overhead mast-arm signal face per approach, centred over the controlled lane with its face perpendicular to travel (red left, yellow centre, green right from the driver's view), plus an active-colour stop-line bar for that approach. `MainWindow` draws signals after cars so passing underneath never hides a face.
+- `Scene/SignalHeadRenderer.cs`: draws one wide far-side overhead gantry signal per approach, spanning nearly the full road width with three large lamps (red left, yellow centre, green right from the driver's view), posts on both sidewalks, and an offset shadow. No coloured stop-line strip. `MainWindow` draws signals after cars so passing underneath never hides a face.
 - `Simulation/TrafficNetwork.cs`: builds right-hand straight routes from the configured city; each route carries one stop point per intersection passed.
-- `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping, same-lane queueing, don't-block-the-box exit checks, intersection-occupancy reservation, safe spawning/despawning, and signal-clock updates. Traffic demand and initial cars scale across configured routes.
-- `Simulation/SelfTest.cs`: headless logic soak tests for 1x1, 2x2, 3x2, and 3x3 layouts, including geometric conflict checks.
+- `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping with a latched yellow dilemma-zone decision, same-lane queueing, don't-block-the-box exit checks, intersection-occupancy reservation, safe spawning/despawning, and signal-clock updates. Traffic demand and initial cars scale across configured routes.
+- `Simulation/SelfTest.cs`: headless logic soak tests for 1x1, 2x2, 3x2, and 3x3 layouts, including direct yellow dilemma-zone cases, yellow/red crossing counts, stopped-inside-box checks, and geometric conflict checks.
 - `Scene/Car.cs`: route distance/speed state and model matrix; mesh drawing only.
 - `Shaders/basic.vert`: `Projection × View × Model` transformation.
 - `Shaders/basic.frag`: fragment color from vertex color.

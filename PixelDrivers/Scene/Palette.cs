@@ -11,6 +11,7 @@ public static class Palette
     public static readonly Color4 Curb       = Rgb(176, 168, 152);
     public static readonly Color4 Road       = Rgb(60, 64, 72);
     public static readonly Color4 Line       = Rgb(247, 247, 241);
+    public static readonly Color4 CenterLine = Rgb(232, 179, 61);
     public static readonly Color4 Red        = Rgb(214, 72, 60);
     public static readonly Color4 Yellow     = Rgb(240, 182, 68);
     public static readonly Color4 Green      = Rgb(64, 166, 106);

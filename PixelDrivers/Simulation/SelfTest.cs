@@ -7,6 +7,7 @@ namespace PixelDrivers.Simulation;
 ///
 /// Runs the default one-intersection layout, Wenza's 2x2 layout, and denser
 /// 3x2 and 3x3 layouts. Each layout checks queue gaps, red-light behaviour,
+/// yellow dilemma-zone entries, cars stopped inside an intersection box,
 /// geometric car overlap/conflicts, queue formation/discharge, and
 /// spawn/despawn. This verifies scaling for the tested layouts; it does not
 /// claim that arbitrarily dense road spacing will remain readable or free
@@ -25,6 +26,8 @@ public static class SelfTest
         int OverlapViolations,
         int RedCrossings,
         int YellowCrossings,
+        int YellowCommitments,
+        int StoppedInIntersectionObservations,
         int ConflictViolations,
         int QueueObservations,
         int DischargedCars,
@@ -34,6 +37,8 @@ public static class SelfTest
         public bool Passed =>
             OverlapViolations == 0 &&
             RedCrossings == 0 &&
+            YellowCrossings > 0 &&
+            StoppedInIntersectionObservations == 0 &&
             ConflictViolations == 0 &&
             QueueObservations > 0 &&
             DischargedCars > 0 &&
@@ -66,7 +71,19 @@ public static class SelfTest
                 300)
         };
 
-        bool allPassed = true;
+        // Direct dilemma-zone cases: a fast car close to the line
+        // proceeds; a far car, a slow car, and a car that cannot cross
+        // before red all stop.
+        bool dilemmaPassed =
+            TrafficSimulation.IsInYellowDilemmaZone(90f, 80f, 1.5f) &&
+            !TrafficSimulation.IsInYellowDilemmaZone(90f, 220f, 2.0f) &&
+            !TrafficSimulation.IsInYellowDilemmaZone(30f, 80f, 2.0f) &&
+            !TrafficSimulation.IsInYellowDilemmaZone(90f, 80f, 0.5f);
+        Console.WriteLine(
+            $"SELF-TEST yellow-dilemma-cases {(dilemmaPassed ? "PASS" : "FAIL")} " +
+            "closeFast=proceed far=stop slow=stop cannotCrossBeforeRed=stop");
+
+        bool allPassed = dilemmaPassed;
         foreach (Layout layout in layouts)
         {
             Result result = RunLayout(layout);
@@ -80,6 +97,8 @@ public static class SelfTest
                 $"overlapViolations={result.OverlapViolations} " +
                 $"redCrossings={result.RedCrossings} " +
                 $"yellowCommittedCrossings={result.YellowCrossings} " +
+                $"yellowCommitments={result.YellowCommitments} " +
+                $"stoppedInIntersection={result.StoppedInIntersectionObservations} " +
                 $"conflictViolations={result.ConflictViolations}");
             Console.WriteLine(
                 $"  queueObservations={result.QueueObservations} " +
@@ -100,6 +119,7 @@ public static class SelfTest
         int overlapViolations = 0;
         int redCrossings = 0;
         int yellowCrossings = 0;
+        int stoppedInIntersectionObservations = 0;
         int conflictViolations = 0;
         int queueObservations = 0;
         int dischargedCars = 0;
@@ -169,6 +189,23 @@ public static class SelfTest
                 }
             }
 
+            // No car may come to a stop with its centre inside an
+            // intersection box: yellow commitment, don't-block-the-box,
+            // and reservation exist precisely to prevent that.
+            foreach (Car car in simulation.Cars)
+            {
+                if (car.Speed >= 1f)
+                    continue;
+                var position = car.Position;
+                bool insideBox = simulation.Intersections.Any(intersection =>
+                    position.X > intersection.VerticalRoad.X0 &&
+                    position.X < intersection.VerticalRoad.X1 &&
+                    position.Y > intersection.HorizontalRoad.Y0 &&
+                    position.Y < intersection.HorizontalRoad.Y1);
+                if (insideBox)
+                    stoppedInIntersectionObservations++;
+            }
+
             conflictViolations += CountGeometricConflicts(simulation.Cars);
         }
 
@@ -181,6 +218,8 @@ public static class SelfTest
             overlapViolations,
             redCrossings,
             yellowCrossings,
+            simulation.TotalYellowCommitments,
+            stoppedInIntersectionObservations,
             conflictViolations,
             queueObservations,
             dischargedCars,

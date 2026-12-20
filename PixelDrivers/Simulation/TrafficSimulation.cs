@@ -29,12 +29,24 @@ public sealed class TrafficSimulation
     private const float IntersectionClearanceDistance = 107f + City.RoadWidth + Car.Length * 0.5f;
     private const float MaxSubstep = 1f / 120f;
 
+    // Yellow dilemma-zone rule: a driver needs reaction distance plus
+    // comfortable braking distance to stop before the line. Inside that
+    // distance, stopping would require harsh braking, so the car is
+    // committed to proceed provided it can still cross the stop line
+    // before yellow ends. Outside it, the car brakes comfortably and
+    // stops for the red. See docs/DECISIONS.md D-31.
+    private const float YellowReactionTime = 0.9f;        // seconds
+    private const float YellowComfortableBraking = 45f;   // px/s^2, gentle stop
+    private const float YellowSafetyMargin = 8f;          // px
+    private const float YellowCrossingTimeMargin = 0.12f; // seconds
+
     private readonly TrafficNetwork _network;
     private readonly List<Car> _cars = new();
     private int _nextRouteIndex;
     private int _nextColourIndex;
     private int _nextSpeedIndex;
     private float _spawnTimer;
+    private readonly Dictionary<Car, float> _yellowCommitments = new();
 
     public TrafficSimulation(City city)
     {
@@ -49,6 +61,7 @@ public sealed class TrafficSimulation
     public IReadOnlyList<Intersection> Intersections => _network.Intersections;
     public int TotalSpawned { get; private set; }
     public int TotalDespawned { get; private set; }
+    public int TotalYellowCommitments { get; private set; }
 
     public void Update(float deltaTime)
     {
@@ -84,7 +97,23 @@ public sealed class TrafficSimulation
         }
 
         var previousDistance = _cars.ToDictionary(car => car, car => car.Distance);
-        var committedOnYellow = _cars.ToDictionary(car => car, car => IsCommittedOnYellow(car, leaders[car]));
+
+        // Decide yellow commitment front-to-back: a follower may only
+        // commit behind a leader that is itself committed or already
+        // clear, never behind a leader that is stopping at the line.
+        var committedOnYellow = new Dictionary<Car, bool>();
+        foreach (var group in _cars.GroupBy(car => car.Route))
+        {
+            Car? leader = null;
+            bool leaderCommitted = false;
+            foreach (Car car in group.OrderByDescending(car => car.Distance))
+            {
+                bool committed = IsCommittedOnYellow(car, leader, leaderCommitted);
+                committedOnYellow[car] = committed;
+                leader = car;
+                leaderCommitted = committed;
+            }
+        }
         var proposedDistance = new Dictionary<Car, float>();
 
         foreach (Car car in _cars)
@@ -124,6 +153,8 @@ public sealed class TrafficSimulation
         int before = _cars.Count;
         _cars.RemoveAll(car => car.Distance >= car.Route.Length);
         TotalDespawned += before - _cars.Count;
+        foreach (Car gone in _yellowCommitments.Keys.Where(car => !_cars.Contains(car)).ToList())
+            _yellowCommitments.Remove(gone);
 
         _spawnTimer -= deltaTime;
         if (_cars.Count < _targetCarCount && _spawnTimer <= 0f)
@@ -191,32 +222,108 @@ public sealed class TrafficSimulation
     }
 
     /// <summary>
-    /// A car on yellow proceeds only when it is too close to stop
-    /// comfortably before the line. The following all-red interval gives it
-    /// time to clear before cross traffic gets green.
+    /// Yellow dilemma-zone decision.
+    ///
+    /// A car proceeds on yellow only when all of these hold:
+    /// 1. It is inside the distance it would need to stop comfortably:
+    ///    reaction distance (speed x 0.9 s) + gentle braking
+    ///    distance (speed^2 / (2 x 45 px/s^2)) + an 8 px margin.
+    ///    Farther away than that, it can stop comfortably, so it does.
+    /// 2. At its current speed it can still cross the stop line before
+    ///    yellow ends, with a small time margin, so commitment never
+    ///    causes a red entry. The following all-red interval then lets
+    ///    it clear the box before cross traffic gets green.
+    /// 3. The exit is not blocked, no perpendicular car is still in the
+    ///    box, and any leader ahead is itself committed or already
+    ///    clear enough that this car will not be trapped behind a
+    ///    stopping leader inside the intersection.
+    ///
+    /// The decision is latched per car/stop so a committed car does not
+    /// change its mind halfway and brake in the box. Cars already past
+    /// the stop line have no next stop at that intersection and simply
+    /// continue clearing, subject to the leader ahead.
     /// </summary>
-    private bool IsCommittedOnYellow(Car car, Car? leader)
+    private bool IsCommittedOnYellow(Car car, Car? leader, bool leaderCommitted)
     {
         SignalStop? stop = NextStop(car);
-        if (stop is null || IsExitBlocked(car, leader, stop.Value) ||
-            IsIntersectionOccupied(car, stop.Value))
+        if (stop is null)
+        {
+            _yellowCommitments.Remove(car);
             return false;
+        }
+
         if (!IsYellow(car, stop.Value))
+        {
+            // Commitment only ever applies during yellow. If red arrives
+            // before the line is crossed, the normal signal limit stops
+            // the car instead of letting it enter on red.
+            _yellowCommitments.Remove(car);
+            return false;
+        }
+
+        if (IsExitBlocked(car, leader, stop.Value) ||
+            IsIntersectionOccupied(car, stop.Value))
+        {
+            _yellowCommitments.Remove(car);
+            return false;
+        }
+
+        if (_yellowCommitments.TryGetValue(car, out float committedStop) &&
+            Math.Abs(committedStop - stop.Value.Distance) < 0.01f)
+        {
+            return true;
+        }
+
+        // A queued or crawling car does not start through on yellow.
+        if (car.Speed < 20f)
             return false;
 
         float remaining = stop.Value.Distance - car.Distance;
-        float maximumBrakingStoppingDistance =
-            car.Speed * car.Speed / (2f * MaximumBraking) + 4f;
-
-        // Proceed only if stopping is no longer physically comfortable
-        // with maximum braking and the stop line itself will be crossed
-        // before yellow ends. Otherwise brake for the red.
         float phase = stop.Value.Intersection.Signals.Phase;
         float yellowRemaining = car.Route.IsEastWest
             ? SignalClock.GreenTime + SignalClock.YellowTime - phase
             : SignalClock.AxisTime + SignalClock.GreenTime + SignalClock.YellowTime - phase;
-        return remaining <= maximumBrakingStoppingDistance &&
-               remaining <= Math.Max(car.Speed, 1f) * Math.Max(yellowRemaining, 0f);
+        if (!IsInYellowDilemmaZone(car.Speed, remaining, yellowRemaining))
+            return false;
+        float timeToStopLine = remaining / Math.Max(car.Speed, 1f);
+
+        if (leader is not null && leader.Distance <= stop.Value.Distance && !leaderCommitted)
+            return false;
+
+        if (leader is not null)
+        {
+            // The leader must still be far enough ahead when this car
+            // reaches the line; otherwise committing would trap it
+            // behind the leader inside the box.
+            float leaderDistanceAtCrossing =
+                leader.Distance + leader.Speed * timeToStopLine;
+            if (leaderDistanceAtCrossing < stop.Value.Distance + MinimumCentreGap)
+                return false;
+        }
+
+        _yellowCommitments[car] = stop.Value.Distance;
+        TotalYellowCommitments++;
+        return true;
+    }
+
+    /// <summary>
+    /// Pure dilemma-zone predicate, exercised directly by the self-test:
+    /// proceed only when the car is too close to stop gently yet can
+    /// still cross the stop line before yellow ends.
+    /// </summary>
+    public static bool IsInYellowDilemmaZone(
+        float speed, float remainingToStopLine, float yellowRemaining)
+    {
+        if (speed < 20f || remainingToStopLine <= 0f)
+            return false;
+        float comfortableStoppingDistance =
+            speed * YellowReactionTime +
+            speed * speed / (2f * YellowComfortableBraking) +
+            YellowSafetyMargin;
+        if (remainingToStopLine > comfortableStoppingDistance)
+            return false;
+        float timeToStopLine = remainingToStopLine / speed;
+        return timeToStopLine <= yellowRemaining - YellowCrossingTimeMargin;
     }
 
     /// <summary>
@@ -237,6 +344,9 @@ public sealed class TrafficSimulation
             stop.Distance + IntersectionClearanceDistance + MinimumCentreGap;
         // Do not rely on the leader's current speed: it may brake for the
         // next intersection and stop with this car still in the box.
+        // (A relaxed predictive version was tested on this branch and
+        // produced cars stopped inside the box in 2x2/3x2, so the
+        // conservative rule stays.)
         return leader.Distance < requiredLeaderDistance;
     }
 
@@ -264,12 +374,10 @@ public sealed class TrafficSimulation
     private float ApplySignalLimit(
         Car car, Car? leader, float previous, float next, bool committedOnYellow)
     {
-        if (committedOnYellow)
-            return next;
-
         foreach (SignalStop stop in car.Route.SignalStops)
         {
-            if (previous < stop.Distance && next > stop.Distance &&
+            bool committedHere = committedOnYellow && IsYellow(car, stop);
+            if (previous < stop.Distance && next > stop.Distance && !committedHere &&
                 (!IsGreen(car, stop) || IsExitBlocked(car, leader, stop) ||
                  IsIntersectionOccupied(car, stop)))
             {

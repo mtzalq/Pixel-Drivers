@@ -21,9 +21,10 @@ Last updated: 2026-12-20
 - Real acceleration and braking. Cars brake to a stop before the crossing
   on red, resume on green, and queue behind the car ahead with a visible
   gap instead of overlapping or passing through it.
-- Signal cycle per intersection: green, yellow, all-red for each axis. A
-  car proceeds on yellow only when too close to stop and able to cross the
-  stop line before yellow ends; all-red lets it clear.
+- Signal cycle per intersection: green, yellow, all-red for each axis.
+  Yellow uses a latched dilemma-zone rule (D-31): a fast car too close
+  to stop gently proceeds and crosses before red, then all-red lets it
+  clear; a farther, slower, queued, or blocked car brakes and stops.
 - Safe spawning through a clear entry only; cars despawn at exits instead
   of wrapping to the opposite edge. Initial cars are deterministic, so
   north-south queues form and discharge soon after launch.
@@ -41,38 +42,63 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/single-intersection-traffic` remains preserved as its snapshot.
 
-## Signal-clarity/scaling branch awaiting Wenza retest
+## Signal-wide/yellow branch awaiting Wenza test
 
-- `feature/signal-clarity-scaling` is implemented from `main` and is not
-  merged. Wenza tested the first side-mounted version and found it not
-  clear enough; the revised design below awaits his retest before any
-  adoption. If he rejects it, return to
-  `feature/single-intersection-traffic` (the last step), not `main`.
-- Signal faces are now far-side overhead mast-arm heads centred over
-  the lane they control, directly in front of approaching cars, with
-  the face perpendicular to travel and red-left/yellow-centre/
-  green-right from the driver's view. Each approach's stop line also
-  carries a bar in the active signal colour. This follows MUTCD 4D.05
-  guidance that far-side overhead faces centred over through lanes
-  operate more safely than roadside post-mounted faces:
-  https://buildspec.codes/codes/mutcd/4d.05
-  Heads shrink slightly in multi-intersection layouts and are drawn
-  after cars so a car passing underneath never hides a face.
-- Initial cars and traffic demand now spread/scale across all configured
-  routes. Don't-block-the-box exit checks and intersection-occupancy
-  reservation prevent queue spillback from causing cross-traffic overlap
-  in the tested multi-intersection layouts.
-- Verified 2026-12-20: build succeeded with 0 warnings/0 errors.
-  Self-test PASS for default 1x1 (600s), Wenza 2x2 (600s), dense 3x2
-  (300s), and dense 3x3 (300s), with 0 overlap, 0 red crossings, and
-  0 geometric conflicts in every layout. After the far-side revision,
-  build/self-test were rerun and Xvfb screenshots for 1x1 and 2x2 were
-  visually checked for lane association and head/arm overlap.
-- Scaling limit: 3x3 is safe in the test but congested/slow because
-  250 px horizontal-road spacing lets queues spill between intersections
-  and reservation waits increase. This does not prove unlimited scaling;
-  closer/denser layouts need new tests. Recommended readable layouts are
-  the default 1x1, Wenza's 2x2, or 3x2 with the tested spacing.
+- `feature/signal-wide-yellow` is implemented from
+  `feature/signal-clarity-scaling` and is not merged. A new branch was
+  used because Wenza made a local commit with his layout experiment on
+  `feature/signal-clarity-scaling`; that commit stays untouched on the
+  older branch in his clone. If he rejects this layer, return to
+  `feature/single-intersection-traffic` (the last accepted step), not
+  `main`.
+- Wenza retested the far-side capsule design and rejected the coloured
+  stop-line strip/bar and the small head. Signals are now wide far-side
+  overhead gantries spanning nearly the full 140 px road width in front
+  of approaching cars, with three large lamps (red left, yellow centre,
+  green right from the driver's view), posts on both sidewalks, an
+  offset shadow, and no stop-line strip (D-30, MUTCD 4D.05:
+  https://buildspec.codes/codes/mutcd/4d.05). Depth/lamp size shrink
+  slightly in dense layouts; the road-width span does not.
+- Yellow dilemma-zone behaviour (D-31): proceed only inside reaction
+  distance (0.9 s) + gentle braking distance (45 px/s^2) + 8 px, able
+  to cross the stop line before yellow ends, exit unblocked, box
+  unoccupied, leader committed or clear. Decision latched per car/stop;
+  queued/slow cars stop; all-red clears committed cars. A relaxed
+  predictive don't-block-the-box variant was tested and rejected during
+  development because it produced cars stopped inside the box in
+  2x2/3x2, so the conservative exit rule stays: in dense layouts a car
+  may still stop on yellow when the exit is genuinely blocked.
+- Road markings researched against MUTCD Part 3 and rebuilt in
+  `Scene/City.cs` (D-32): double solid yellow centre line (the old
+  white dashed centre line wrongly implied same-direction lanes) with
+  a dotted yellow extension through the intersection box only; solid
+  white edge lines discontinued across intersecting approaches and
+  crosswalks; white stop lines before continental crosswalks, now with
+  transverse boundary lines; white straight-ahead arrows in approach
+  lanes only where block length allows (omitted on short dense
+  blocks); rounded curb corners. Intentionally not changed: no
+  painted intersection box or crosshatching, no same-direction lane
+  lines (one lane per direction), no turn arrows (turning not yet
+  implemented), simulation geometry/stop points unchanged. Sources:
+  https://mutcd.fhwa.dot.gov/HTM/2009/part3/part3b.htm and
+  https://buildspec.codes/codes/mutcd/3b.11
+- Scaling behaviour from layer 3 is preserved: traffic demand spreads
+  across routes; don't-block-the-box and intersection reservation
+  prevent queue spillback overlap in tested layouts. Scaling limit
+  unchanged: 3x3 is safe but congested/slow; denser/closer layouts
+  need new tests (D-28).
+- Verified 2026-12-20 on this branch: build succeeded with 0
+  warnings/0 errors. Self-test PASS: direct yellow dilemma cases
+  (close/fast proceeds; far, slow, and cannot-cross-before-red stop),
+  default 1x1 (600s, 46 yellow crossings), Wenza 2x2 (600s, 1 yellow
+  crossing — exits are usually blocked by downstream queues there),
+  dense 3x2 (300s, 14 yellow crossings), dense 3x3 (300s, 10 yellow
+  crossings); 0 overlap, 0 red crossings, 0 stopped-inside-box
+  observations, and 0 geometric conflicts in every layout. Xvfb
+  screenshots for 1x1, 2x2, and 3x2 were visually checked: gantries
+  span the road, markings/arrows read clearly, and dense layouts stay
+  unambiguous though paired gantries between close intersections are
+  visually heavy.
 
 ## Rejected attempt
 
@@ -111,12 +137,15 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza retests the revised `feature/signal-clarity-scaling` in Visual
-Studio (Pull if already on the branch), first with the default
-one-intersection layout and then optionally with the temporary 2x2
-layout documented in `README.md`. Merge only after his approval; if
-rejected, check out `feature/single-intersection-traffic`.
-Turning routes remain a proposal and must not start before that approval.
+Wenza tests `feature/signal-wide-yellow` in Visual Studio: Git >
+Fetch, Git > Manage Branches, check out
+`origin/feature/signal-wide-yellow` as a new local branch, press F5
+(default one intersection), then optionally reapply his 6- or
+8-intersection `City` layout code in `MainWindow.cs`. His local layout
+commit remains on `feature/signal-clarity-scaling` and is not lost.
+Merge only after his approval; if rejected, check out
+`feature/single-intersection-traffic`. Turning routes remain a
+proposal and must not start before that approval.
 
 ## Handoff checklist
 
