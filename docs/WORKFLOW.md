@@ -100,3 +100,26 @@ branch. Only merge a tested composition into `main` after Wenza approves it.
 
 Checking out a branch changes the working files to that snapshot; it does
 not delete other branches. Do not extract a ZIP over the original clone.
+
+## Branch descriptions
+
+GitHub branches do not have a native description field in the GitHub UI, REST
+API, or GitHub MCP connector. A branch object exposes its name, head SHA, and
+protection state; descriptions belong to repositories, pull requests, and
+issues. This table is therefore the project's branch-description record. Keep
+it updated whenever a branch is created, accepted, rejected, or superseded.
+
+| Branch | Description | State |
+|---|---|---|
+| `main` | Complete runnable application containing accepted layers 01–02. | Stable; do not commit directly |
+| `baseline/original` | Original foundation snapshot before numbered layers; old alias of `baseline/00-original`. | Preserved alias; never overwrite |
+| `baseline/00-original` | Original foundation: initial city, cars, signals, and documentation. | Preserved; never overwrite |
+| `feature/01-configurable-intersections` | Configurable road lists, explicit `Intersection` objects, and an independent signal clock per intersection. | Preserved snapshot; included in `main` |
+| `feature/02-single-intersection-traffic` | One-intersection traffic with centred right-hand lanes, braking, queues, all-red clearance, and safe spawn/despawn. | Tested and accepted by Wenza; merged into `main` |
+| `feature/03-signal-clarity-scaling` | Approach-signal clarity and multi-intersection scaling checks; far-side overhead heads with a coloured stop-line strip. | Shape rejected by Wenza; preserved, not merged |
+| `feature/04-signal-wide-yellow` | Wide full-road gantry signals, yellow dilemma-zone behaviour, and MUTCD-based road markings. | Ambiguous between adjacent intersections; preserved, not merged |
+| `feature/05-signal-association` | Near-side wide gantries tied to stop lines, directional cues, and aspect-preserving letterbox resizing. | Whole-road opposing faces still read back-to-back; preserved, not merged |
+| `feature/06-consistent-road-markings` | Lane-half signal faces aligned with each lane arrow/stop line; generative per-approach arrows and markings with consistency counts. | Superseded by layer 07; preserved, not merged |
+| `feature/07-intersection-visual-polish` | Eye-comfortable intersection polish and responsive fill-window city extension without bars, frames, or distortion. | Latest completed layer before Graphics; not merged |
+| `feature/08-graphics-foundation` | Graphics Foundation: OpenGL primitives, lecture line/circle/ellipse algorithms, and visible transformations including shearing/reflection. | Active work; confirm description at delivery |
+| `docs/branch-descriptions` | Documentation-only branch-description record, used because GitHub has no branch-description field. | Docs only; no merge without Wenza approval |
