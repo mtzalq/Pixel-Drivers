@@ -18,6 +18,7 @@ Pixel-Drivers/
    │  ├─ Route.cs
    │  ├─ TrafficNetwork.cs
    │  ├─ TrafficSimulation.cs
+   │  ├─ SimulationControls.cs
    │  └─ SelfTest.cs
    ├─ Scene/
    │  ├─ City.cs
@@ -28,7 +29,7 @@ Pixel-Drivers/
    │  ├─ Palette.cs
    │  ├─ Pedestrian.cs        [planned]
    │  ├─ CloudShadow.cs       [planned]
-   │  └─ Hud.cs               [planned]
+   │  └─ Hud.cs
    └─ Shaders/
       ├─ basic.vert
       └─ basic.frag
@@ -85,3 +86,18 @@ type. `Scene/City.cs` generates building character, parking lots,
 courtyards and street furniture deterministically from absolute grids,
 segmented away from roads/approaches, so resize extension matches the
 core. Counts are exposed for the self-test.
+
+## Layer 11 controls
+
+Input flow: `MainWindow` edge-triggered keyboard/mouse events ->
+`Simulation/SimulationControls.cs` (pure pause/speed state; scaled
+deltaTime is exactly zero while paused) and command methods on
+`TrafficSimulation` (`TryAddCar` safe-entry spawn under the fleet
+cap, `ForceSignal` ending green early via
+`SignalClock.RequestAdvance` with yellow/all-red never skipped,
+deterministic `Reset`, `IntersectionAt`/`RouteAt` mouse picking).
+`MainWindow.ScreenToWorld` inverts the fill-window projection for
+clicks and is self-tested at wide/tall/small aspects. `Scene/Hud.cs`
+draws the status chip, help panel and command toasts from primitives
+with a hand-defined 3x5 pixel glyph table, anchored to the visible
+rect and scaled by framebuffer height; no textures or font files.

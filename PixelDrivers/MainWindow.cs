@@ -24,6 +24,11 @@ public sealed class MainWindow : GameWindow
     private readonly List<ShapeBatch> _faceLoops = new();
 
     private bool _clampingWindowSize;
+    private readonly SimulationControls _controls = new();
+    private readonly Hud _hud = new();
+    private bool _showHelp = true;
+    private string? _message;
+    private float _messageSeconds;
     private readonly Matrix4 _view = Matrix4.Identity;
 
     public MainWindow(GameWindowSettings gameSettings, NativeWindowSettings nativeSettings)
@@ -81,15 +86,135 @@ public sealed class MainWindow : GameWindow
     {
         base.OnUpdateFrame(args);
 
-        if (KeyboardState.IsKeyDown(Keys.Escape))
+        // Toast feedback runs on real time so it expires while paused.
+        if (_messageSeconds > 0f)
         {
-            Close();
+            _messageSeconds -= (float)args.Time;
+            if (_messageSeconds <= 0f)
+                _message = null;
         }
 
-        // Keep spawn/despawn off-screen for the current window shape.
+        // Keep spawn/despawn off-screen for the current window shape,
+        // even while paused, so commands never use a stale rect.
+        // Resizing while paused only prepopulates the newly revealed
+        // extension (layout, not time); existing cars stay frozen.
         _simulation.SetVisibleRect(CurrentVisibleRect());
-        _simulation.Update((float)args.Time);
+        if (_controls.Paused)
+            return; // frozen: cars, signals, spawning, commitments
+        _simulation.Update(_controls.ScaleDelta((float)args.Time));
     }
+
+    private void ShowMessage(string message)
+    {
+        _message = message;
+        _messageSeconds = 2.2f;
+    }
+
+    /// <summary>
+    /// Layer 11 keyboard commands (edge-triggered via OnKeyDown, so
+    /// holding a key never machine-guns toggles; +/- may repeat).
+    /// Space pause, +/- speed, C add car, T force signal, R reset,
+    /// H help, Esc exit. A/F are undocumented aliases for C/T.
+    /// </summary>
+    protected override void OnKeyDown(KeyboardKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        switch (e.Key)
+        {
+            case Keys.Escape:
+                Close();
+                break;
+            case Keys.Space when !e.IsRepeat:
+                _controls.TogglePause();
+                ShowMessage(_controls.Paused ? "PAUSED" : "RESUMED");
+                break;
+            case Keys.Equal:
+            case Keys.KeyPadAdd:
+                ShowMessage(_controls.Faster()
+                    ? $"SPEED {_controls.SpeedLabel}"
+                    : $"MAX SPEED {_controls.SpeedLabel}");
+                break;
+            case Keys.Minus:
+            case Keys.KeyPadSubtract:
+                ShowMessage(_controls.Slower()
+                    ? $"SPEED {_controls.SpeedLabel}"
+                    : $"MIN SPEED {_controls.SpeedLabel}");
+                break;
+            case Keys.C:
+            case Keys.A:
+                if (!e.IsRepeat)
+                    ShowMessage(_simulation.TryAddCar()
+                        ? "CAR ADDED"
+                        : "NO SAFE ENTRY");
+                break;
+            case Keys.T:
+            case Keys.F:
+                if (!e.IsRepeat)
+                    ShowMessage(_simulation.ForceSignal() > 0
+                        ? "SIGNAL ADVANCED"
+                        : "SIGNAL CLEARING");
+                break;
+            case Keys.R when !e.IsRepeat:
+                _simulation.Reset();
+                _controls.Reset();
+                ShowMessage("RESET");
+                break;
+            case Keys.H when !e.IsRepeat:
+                _showHelp = !_showHelp;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Mouse: click an intersection to force only that signal, click
+    /// a road to add a car on that route (safe entry still applies).
+    /// </summary>
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButton.Left)
+            return;
+        Vector2 world = ScreenToWorld(
+            MousePosition, ClientSize, CurrentVisibleRect());
+        Intersection? intersection =
+            _simulation.IntersectionAt(world.X, world.Y);
+        if (intersection is not null)
+        {
+            ShowMessage(_simulation.ForceSignal(intersection) > 0
+                ? "SIGNAL ADVANCED"
+                : "SIGNAL CLEARING");
+            return;
+        }
+        Route? route = _simulation.RouteAt(world.X, world.Y);
+        if (route is not null)
+            ShowMessage(_simulation.TryAddCar(route)
+                ? "CAR ADDED"
+                : "NO SAFE ENTRY");
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (e.OffsetY > 0f)
+            ShowMessage(_controls.Faster()
+                ? $"SPEED {_controls.SpeedLabel}"
+                : $"MAX SPEED {_controls.SpeedLabel}");
+        else if (e.OffsetY < 0f)
+            ShowMessage(_controls.Slower()
+                ? $"SPEED {_controls.SpeedLabel}"
+                : $"MIN SPEED {_controls.SpeedLabel}");
+    }
+
+    /// <summary>
+    /// Inverse of the fill-window projection: client pixel to world
+    /// point. Ratio-based, so DPI (framebuffer != client) is handled.
+    /// Pure and self-tested.
+    /// </summary>
+    public static Vector2 ScreenToWorld(
+        Vector2 clientPoint, Vector2i clientSize, VisibleWorldRect visible) =>
+        new(
+            visible.X0 + clientPoint.X / Math.Max(1, clientSize.X) * visible.Width,
+            visible.Y0 + clientPoint.Y / Math.Max(1, clientSize.Y) * visible.Height);
 
     protected override void OnRenderFrame(FrameEventArgs args)
     {
@@ -166,6 +291,11 @@ public sealed class MainWindow : GameWindow
             _renderer.Draw(fan, Matrix4.Identity, _view, projection);
         foreach (ShapeBatch loop in _faceLoops)
             _renderer.Draw(loop, Matrix4.Identity, _view, projection);
+
+        // Controls overlay last, anchored to the visible rect.
+        _hud.Build(visible, FramebufferSize.Y, _controls.Paused,
+            _controls.SpeedLabel, _simulation.Cars.Count, _showHelp, _message);
+        _renderer.Draw(_hud.Batch, Matrix4.Identity, _view, projection);
 
         SwapBuffers();
     }

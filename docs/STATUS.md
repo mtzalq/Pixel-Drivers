@@ -42,6 +42,49 @@ Last updated: 2026-12-20
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
+## Layer 11 controls awaiting Wenza test
+
+- `feature/11-controls` from layer 10 (remote `8a935a7`, local parent `4debad8`), not merged.
+  Commands (edge-triggered `OnKeyDown`, +/- may repeat): Space
+  pause/resume, +/- speed 0.25x/0.5x/1x/1.5x/2x/3x, C add car,
+  T force signal, R reset, H help, Esc exit; mouse wheel speed,
+  click intersection forces only that signal, click road adds a car
+  on that route. A/F are undocumented aliases for C/T.
+- Safety semantics: pause scales deltaTime to exactly zero in
+  `Simulation/SimulationControls.cs`, freezing cars, signals,
+  spawning and yellow commitments together with no resume jump;
+  speed scales deltaTime (substepping unchanged). Add-car reuses the
+  safe off-screen entry spawn under the 44-car cap and refuses
+  visibly (`NO SAFE ENTRY`) instead of forcing overlap/pop-in.
+  Force-signal (`SignalClock.RequestAdvance`) only ends the current
+  green early; yellow and all-red always run in full and forcing
+  while clearing is a no-op, so both axes are never green and a
+  committed car still clears. Keyboard T forces every intersection
+  independently (clearing ones no-op, so stagger may converge);
+  mouse click forces one. Reset restores the
+  deterministic fresh-simulation state (cars, phases, counters,
+  indices, extension prepopulation) at the current visible rect and
+  resets pause/speed.
+- Feedback: `Scene/Hud.cs` status chip (RUN/PAUSED, speed, car
+  count), help panel visible at startup, and command toasts, all
+  primitive-drawn with a hand-defined 3x5 pixel glyph table,
+  anchored to the visible rect and scaled by framebuffer height so
+  resize never stretches it. No textures/fonts.
+- Verification (2026-12-20): build 0 warnings/0 errors; full
+  `--self-test` PASS including
+  `controls PASS pauseFreeze=True speedEquiv=True addAccepted=6
+  addRefused=74 capFilled=44/44 forcePhaseWalk=True bothGreen=False
+  resetDeterministic=True picking=True commandSoakViolations=0`
+  across 1x1/2x2/3x2/4x2/3x3, plus all prior layout/resize/graphics
+  lines PASS (overlap/red/stopped-in-box/conflicts 0). Actual app
+  screenshots under Xvfb with injected Space/+ keys:
+  controls-help, controls-paused, controls-speed,
+  resize-wide-1920x800, resize-tall-900x1300,
+  resize-small-640x400 (screenshots-layer11).
+- If Wenza rejects this layer, return to
+  `feature/10-vehicle-city-visuals-v2`; `main` unchanged. Next after
+  approval: Layer 12 pedestrians + cloud shadow.
+
 ## Layer 10 vehicle/city visuals v2 awaiting Wenza test
 
 - `feature/10-vehicle-city-visuals-v2` from layer 09 (`4c915c4`), not
@@ -411,8 +454,8 @@ Last updated: 2026-12-20
 
 - Cars do not turn yet; routes are straight only in this step.
 - (Layer 08, awaiting test) five primitive types, lecture algorithms, shear/reflection.
-- Pedestrians, cloud shadows, HUD/statistics, Rush Hour, and controls
-  beyond `Esc` are not implemented.
+- Pedestrians, cloud shadows, HUD statistics, and Rush Hour are not
+  implemented. Controls are implemented in Layer 11.
 - Deferred proposals in `docs/ADDITIONAL-FEATURES.md` remain proposals.
 - Final report, screenshots, and submission package are pending.
 
@@ -434,12 +477,13 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/08-graphics-foundation` in Visual Studio:
-Git > Fetch, Git > Manage Branches, check out
-`origin/feature/08-graphics-foundation`, press F5, check signal lamps,
-dotted guidance points, sidewalk joints, cast shadows, reflected roof
-plant, and resize wide/tall. Merge only after his approval; if
-rejected, check out `feature/07-intersection-visual-polish`.
+Wenza tests `feature/11-controls` in Visual Studio: Git > Fetch,
+Git > Manage Branches, check out `origin/feature/11-controls`,
+press F5, then Space pause/resume, +/- speed, C add car, T force
+signal, R reset, H help, click the intersection and a road, mouse
+wheel speed, resize wide/tall/small, Esc. Merge only after his
+approval; if rejected, check out `feature/10-vehicle-city-visuals-v2`.
+Next layer after approval: 12 pedestrians + cloud shadow.
 
 ## Handoff checklist
 

@@ -131,7 +131,12 @@ public static class SelfTest
         Console.WriteLine(
             $"SELF-TEST graphics-foundation {(graphicsPassed ? "PASS" : "FAIL")} {graphicsDetail}");
 
-        bool allPassed = dilemmaPassed && viewportPassed && spawnPassed && graphicsPassed;
+        bool controlsPassed = CheckControls(layouts, out string controlsDetail);
+        Console.WriteLine(
+            $"SELF-TEST controls {(controlsPassed ? "PASS" : "FAIL")} {controlsDetail}");
+
+        bool allPassed = dilemmaPassed && viewportPassed && spawnPassed &&
+                         graphicsPassed && controlsPassed;
         foreach (Layout layout in layouts)
         {
             bool consistent = CheckConsistency(layout, out string consistencyDetail);
@@ -164,6 +169,258 @@ public static class SelfTest
         return allPassed ? 0 : 1;
     }
 
+
+
+    /// <summary>
+    /// Layer 11 controls evidence: pause freezes scaled delta, speed
+    /// steps are bounded and equivalent to longer real time, add-car
+    /// reuses safe spawn under the fleet cap, force-signal only ends a
+    /// green early (yellow/all-red always run, never both axes green),
+    /// reset is deterministic, mouse picking inverts the fill-window
+    /// projection, and a scripted command soak keeps traffic invariants
+    /// in every layout.
+    /// </summary>
+    private static bool CheckControls(Layout[] layouts, out string detail)
+    {
+        // Pause/speed state machine.
+        var controls = new SimulationControls();
+        bool stateOk = !controls.Paused && controls.Speed == 1f &&
+                       controls.ScaleDelta(0.5f) == 0.5f;
+        controls.TogglePause();
+        stateOk &= controls.Paused && controls.ScaleDelta(10f) == 0f;
+        controls.TogglePause();
+        stateOk &= controls.Faster() && controls.Speed == 1.5f &&
+                   controls.Faster() && controls.Speed == 2f &&
+                   controls.Faster() && controls.Speed == 3f &&
+                   !controls.Faster() && controls.Speed == 3f;
+        for (int i = 0; i < 10; i++) controls.Slower();
+        stateOk &= controls.Speed == 0.25f && !controls.Slower();
+        controls.Reset();
+        stateOk &= !controls.Paused && controls.Speed == 1f;
+
+        // Paused delta changes nothing; 2x for half the frames equals
+        // 1x for the full duration (same 1/120 substeps).
+        var pausedSim = new TrafficSimulation(new City());
+        var snapshot = pausedSim.Cars.Select(c => c.Distance).ToList();
+        float phaseBefore = pausedSim.Intersections[0].Signals.Phase;
+        var pauseControls = new SimulationControls();
+        pauseControls.TogglePause();
+        pausedSim.Update(pauseControls.ScaleDelta(10f));
+        bool pauseOk = pausedSim.Cars.Select(c => c.Distance).SequenceEqual(snapshot) &&
+                       Math.Abs(pausedSim.Intersections[0].Signals.Phase - phaseBefore) < 0.001f &&
+                       pausedSim.SimulationTime == 0f;
+
+        var slowSim = new TrafficSimulation(new City());
+        var fastSim = new TrafficSimulation(new City());
+        var fastControls = new SimulationControls();
+        fastControls.Faster(); fastControls.Faster(); // 2x
+        for (int frame = 0; frame < 120; frame++) slowSim.Update(1f / 60f);
+        for (int frame = 0; frame < 60; frame++)
+            fastSim.Update(fastControls.ScaleDelta(1f / 60f));
+        bool speedOk = slowSim.Cars.Count == fastSim.Cars.Count &&
+            slowSim.Cars.Zip(fastSim.Cars).All(pair =>
+                Math.Abs(pair.First.Distance - pair.Second.Distance) < 0.01f) &&
+            Math.Abs(slowSim.SimulationTime - fastSim.SimulationTime) < 0.01f;
+
+        // Add-car spam: cap respected, refusals happen, no overlap.
+        var addSim = new TrafficSimulation(new City());
+        int accepted = 0, refused = 0;
+        for (int attempt = 0; attempt < 80; attempt++)
+        {
+            if (addSim.TryAddCar()) accepted++; else refused++;
+            if (attempt % 4 == 3) addSim.Update(0.5f);
+        }
+        // Preferred-route add (mouse road click) joins only that route
+        // or is refused; it never falls back to another entry.
+        var preferredSim = new TrafficSimulation(new City());
+        Route eastRoute = preferredSim.Routes.First(r => r.Heading == Heading.East);
+        int eastBefore = preferredSim.Cars.Count(c => c.Route == eastRoute);
+        bool preferredAdded = preferredSim.TryAddCar(eastRoute);
+        bool preferredOk = !preferredAdded ||
+            preferredSim.Cars.Count(c => c.Route == eastRoute) == eastBefore + 1;
+
+        // Fleet cap branch: fill to MaximumCars, next add refused.
+        var capSim = new TrafficSimulation(new City(
+            new[] { (300f, 440f), (730f, 870f), (1160f, 1300f) },
+            new[] { (180f, 320f), (430f, 570f), (680f, 820f) }));
+        int capAttempts = 0;
+        while (capSim.Cars.Count < capSim.MaximumCarCount && capAttempts < 3000)
+        {
+            capSim.TryAddCar();
+            capSim.Update(0.25f);
+            capAttempts++;
+        }
+        bool capOk = capSim.Cars.Count == capSim.MaximumCarCount &&
+                     !capSim.TryAddCar() &&
+                     CountGeometricConflicts(capSim.Cars) == 0;
+
+        bool addOk = accepted > 0 && refused > 0 && preferredOk && capOk &&
+                     addSim.Cars.Count <= addSim.MaximumCarCount &&
+                     CountGeometricConflicts(addSim.Cars) == 0;
+
+        // Force-signal phase walk: green -> yellow -> all-red -> other
+        // green, never both axes green, no-op while clearing.
+        var forceSim = new TrafficSimulation(new City());
+        var clock = forceSim.Intersections[0].Signals;
+        bool bothGreen = false;
+        bool forceOk = clock.EastWestGreen && forceSim.ForceSignal() == 1 &&
+                       clock.EastWestYellow && !clock.NorthSouthGreen;
+        float yellowPhase = clock.Phase;
+        forceOk &= forceSim.ForceSignal() == 0 &&
+                   Math.Abs(clock.Phase - yellowPhase) < 0.001f;
+        for (int frame = 0; frame < 60 * 6; frame++)
+        {
+            forceSim.Update(1f / 60f);
+            bothGreen |= clock.EastWestGreen && clock.NorthSouthGreen;
+        }
+        forceOk &= clock.NorthSouthGreen && !bothGreen;
+        forceOk &= forceSim.ForceSignal() == 1 && clock.NorthSouthYellow;
+        for (int frame = 0; frame < 60 * 6; frame++)
+        {
+            forceSim.Update(1f / 60f);
+            bothGreen |= clock.EastWestGreen && clock.NorthSouthGreen;
+        }
+        forceOk &= clock.EastWestGreen && !bothGreen;
+
+        // Force-only (mouse intersection click) leaves others alone.
+        var onlyCity = new City(new[] { (420f, 560f), (1040f, 1180f) },
+                                new[] { (280f, 420f), (660f, 800f) });
+        var onlySim = new TrafficSimulation(onlyCity);
+        var phasesBefore = onlySim.Intersections.Select(i => i.Signals.Phase).ToList();
+        int onlyAdvanced = onlySim.ForceSignal(onlySim.Intersections[0]);
+        bool onlyOk = onlyAdvanced <= 1 &&
+            onlySim.Intersections.Skip(1).Select(i => i.Signals.Phase)
+                .SequenceEqual(phasesBefore.Skip(1));
+        forceOk &= onlyOk;
+
+        // Reset determinism against a fresh simulation.
+        var resetSim = new TrafficSimulation(new City());
+        for (int frame = 0; frame < 60 * 30; frame++)
+        {
+            if (frame % 300 == 0) { resetSim.TryAddCar(); resetSim.ForceSignal(); }
+            resetSim.Update(1f / 60f);
+        }
+        resetSim.Reset();
+        var freshSim = new TrafficSimulation(new City());
+        bool resetOk = resetSim.Cars.Count == freshSim.Cars.Count &&
+            resetSim.Cars.Zip(freshSim.Cars).All(pair =>
+                pair.First.Route.LaneId == pair.Second.Route.LaneId &&
+                Math.Abs(pair.First.Distance - pair.Second.Distance) < 0.001f &&
+                pair.First.Type == pair.Second.Type) &&
+            Math.Abs(resetSim.Intersections[0].Signals.Phase -
+                     freshSim.Intersections[0].Signals.Phase) < 0.001f &&
+            resetSim.TotalSpawned == 0 && resetSim.SimulationTime == 0f;
+        for (int frame = 0; frame < 60 * 10; frame++)
+        {
+            resetSim.Update(1f / 60f);
+            freshSim.Update(1f / 60f);
+        }
+        resetOk &= resetSim.Cars.Count == freshSim.Cars.Count &&
+            resetSim.Cars.Zip(freshSim.Cars).All(pair =>
+                Math.Abs(pair.First.Distance - pair.Second.Distance) < 0.001f);
+
+        // Mouse picking: intersection/road hits and screen->world math
+        // at wide/tall/small shapes (centre maps to core centre).
+        var pickSim = new TrafficSimulation(new City());
+        bool pickOk =
+            pickSim.IntersectionAt(800f, 500f) is not null &&
+            pickSim.IntersectionAt(100f, 100f) is null &&
+            pickSim.RouteAt(200f, 535f)?.Heading == Heading.East &&
+            pickSim.RouteAt(765f, 200f)?.Heading == Heading.South &&
+            pickSim.RouteAt(100f, 100f) is null;
+        foreach ((int w, int h) in new[] { (1920, 800), (900, 1300), (640, 400) })
+        {
+            VisibleWorldRect rect = VisibleWorldRect.Calculate(w, h, City.Width, City.Height);
+            Vector2 centre = MainWindow.ScreenToWorld(
+                new Vector2(w * 0.5f, h * 0.5f), new Vector2i(w, h), rect);
+            Vector2 corner = MainWindow.ScreenToWorld(
+                Vector2.Zero, new Vector2i(w, h), rect);
+            pickOk &= Math.Abs(centre.X - 800f) < 0.01f &&
+                      Math.Abs(centre.Y - 500f) < 0.01f &&
+                      Math.Abs(corner.X - rect.X0) < 0.01f &&
+                      Math.Abs(corner.Y - rect.Y0) < 0.01f;
+        }
+
+        // Scripted command soak in every layout.
+        int soakViolations = 0;
+        var soakParts = new List<string>();
+        foreach (Layout layout in layouts)
+        {
+            var sim = new TrafficSimulation(layout.City);
+            var soakControls = new SimulationControls();
+            int layoutViolations = 0;
+            int redV = 0, stoppedV = 0, conflictV = 0, gapV = 0;
+            string firstViolation = "none";
+            for (int frame = 0; frame < 60 * 180; frame++)
+            {
+                if (frame % (60 * 7) == 0) sim.ForceSignal();
+                if (frame % (60 * 5) == 0) sim.TryAddCar();
+                if (frame == 60 * 60) soakControls.Faster();
+                if (frame == 60 * 120) soakControls.Slower();
+                if (frame == 60 * 90) soakControls.TogglePause();
+                if (frame == 60 * 95) soakControls.TogglePause();
+                var before = sim.Cars.ToDictionary(c => c, c => c.Distance);
+                var states = sim.Intersections.ToDictionary(
+                    i => i, i => (i.Signals.EastWestGreen, i.Signals.EastWestYellow,
+                                  i.Signals.NorthSouthGreen, i.Signals.NorthSouthYellow));
+                sim.Update(soakControls.ScaleDelta(1f / 60f));
+                // A phase may legitimately turn green inside this frame;
+                // crossing then is legal, so check both frame ends.
+                var postStates = sim.Intersections.ToDictionary(
+                    i => i, i => (i.Signals.EastWestGreen, i.Signals.EastWestYellow,
+                                  i.Signals.NorthSouthGreen, i.Signals.NorthSouthYellow));
+                foreach (Car car in sim.Cars)
+                {
+                    if (!before.TryGetValue(car, out float previous)) continue;
+                    foreach (SignalStop stop in car.Route.SignalStops)
+                    {
+                        if (previous >= stop.Distance || car.Distance <= stop.Distance)
+                            continue;
+                        var state = states[stop.Intersection];
+                        var post = postStates[stop.Intersection];
+                        bool green = car.Route.IsEastWest
+                            ? state.Item1 || post.Item1
+                            : state.Item3 || post.Item3;
+                        bool yellow = car.Route.IsEastWest
+                            ? state.Item2 || post.Item2
+                            : state.Item4 || post.Item4;
+                        if (!green && !yellow) { soakViolations++; layoutViolations++; redV++; if (firstViolation == "none") firstViolation = $"red@{frame}:overshoot{car.Distance-stop.Distance:0.0},speed{car.Speed:0},phase{stop.Intersection.Signals.Phase:0.00},ew{car.Route.IsEastWest}"; }
+                    }
+                    if (car.Speed < 1f && sim.Intersections.Any(i =>
+                            car.Position.X > i.VerticalRoad.X0 &&
+                            car.Position.X < i.VerticalRoad.X1 &&
+                            car.Position.Y > i.HorizontalRoad.Y0 &&
+                            car.Position.Y < i.HorizontalRoad.Y1))
+                    { soakViolations++; layoutViolations++; stoppedV++; if (firstViolation == "none") firstViolation = $"stopped@{frame}"; }
+                }
+                int conflicts = CountGeometricConflicts(sim.Cars);
+                soakViolations += conflicts;
+                layoutViolations += conflicts; conflictV += conflicts;
+                if (conflicts > 0 && firstViolation == "none") firstViolation = $"conflict@{frame}";
+                foreach (var group in sim.Cars.GroupBy(c => c.Route))
+                {
+                    Car? leader = null;
+                    foreach (Car car in group.OrderByDescending(c => c.Distance))
+                    {
+                        if (leader is not null &&
+                            leader.Distance - car.Distance - Car.Length < 13.9f)
+                        { soakViolations++; layoutViolations++; gapV++; if (firstViolation == "none") firstViolation = $"gap@{frame}"; }
+                        leader = car;
+                    }
+                }
+            }
+            soakParts.Add($"{layout.Name}:{layoutViolations}(r{redV},s{stoppedV},c{conflictV},g{gapV},{firstViolation})");
+        }
+
+        detail =
+            $"pauseFreeze={pauseOk} speedEquiv={speedOk} addAccepted={accepted} " +
+            $"addRefused={refused} capFilled={capSim.Cars.Count}/{capSim.MaximumCarCount} " +
+            $"forcePhaseWalk={forceOk} bothGreen={bothGreen} resetDeterministic={resetOk} " +
+            $"picking={pickOk} commandSoakViolations={soakViolations} " +
+            $"soakByLayout={string.Join(",", soakParts)}";
+        return stateOk && pauseOk && speedOk && addOk && forceOk &&
+               resetOk && pickOk && soakViolations == 0;
+    }
 
     /// <summary>
     /// Layer 08 evidence: lecture algorithms exact vectors, all five

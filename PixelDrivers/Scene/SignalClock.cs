@@ -15,14 +15,43 @@ public sealed class SignalClock
     public const float AxisTime = GreenTime + YellowTime + AllRedTime;
     public const float CycleLength = AxisTime * 2f;
 
+    private readonly float _initialPhaseSeconds;
+
     public SignalClock(float initialPhaseSeconds = 0f)
     {
+        _initialPhaseSeconds = initialPhaseSeconds;
         Clock = initialPhaseSeconds;
     }
 
     public float Clock { get; private set; }
 
     public void Update(float deltaTime) => Clock += deltaTime;
+
+    /// <summary>Restore the deterministic phase this clock started with.</summary>
+    public void Reset() => Clock = _initialPhaseSeconds;
+
+    /// <summary>
+    /// Layer 11 force command: end the current green early by jumping
+    /// only to the start of that axis's yellow. Yellow and all-red are
+    /// never skipped, so a committed car still clears before cross
+    /// traffic receives green. During yellow/all-red this is a no-op.
+    /// </summary>
+    /// <returns>True when a green was shortened.</returns>
+    public bool RequestAdvance()
+    {
+        float phase = Phase;
+        if (EastWestGreen)
+        {
+            Clock += GreenTime - phase;
+            return true;
+        }
+        if (NorthSouthGreen)
+        {
+            Clock += AxisTime + GreenTime - phase;
+            return true;
+        }
+        return false;
+    }
 
     public float Phase
     {

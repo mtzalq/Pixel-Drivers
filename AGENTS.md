@@ -25,10 +25,10 @@ This file is the entry point for any human or AI agent continuing the project.
 
 ## Current state
 
-The city, roads, buildings, 15 cars, signal cycle, stopping at red, and car spacing already exist. Pedestrians, cloud shadows, HUD/statistics, rush hour, and controls beyond `Esc` are still missing. Layer 08 (feature/08-graphics-foundation, awaiting Wenza test) adds all five primitive types, lecture raster algorithms, and shear/reflection transforms.
+The city, roads, buildings, six vehicle types, signal cycle, stopping at red, queueing, five primitive types, lecture raster algorithms, and shear/reflection transforms already exist (layers 01-10, unmerged snapshots awaiting Wenza test/approval). Layer 11 (`feature/11-controls`) adds pause/speed/add-car/force-signal/reset/help/mouse controls with a primitive-drawn overlay. Pedestrians, cloud shadows, HUD statistics, and rush hour are still missing.
 
 ## Build and run
 
 - Open `PixelDrivers.sln` in Visual Studio and press F5, or run the project with the .NET SDK.
 - The project targets the framework declared in `PixelDrivers/PixelDrivers.csproj` and restores OpenTK from NuGet.
-- Current control: `Esc` closes the window.
+- Controls: Space pause, +/- speed, C add car, T force signal, R reset, H help, click intersection/road, mouse wheel speed, Esc closes.

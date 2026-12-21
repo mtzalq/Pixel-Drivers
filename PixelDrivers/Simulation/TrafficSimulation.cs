@@ -100,6 +100,9 @@ public sealed class TrafficSimulation
     public int TotalSpawned { get; private set; }
     public int TotalDespawned { get; private set; }
     public int TotalYellowCommitments { get; private set; }
+    /// <summary>Scaled simulation seconds since construction/reset.</summary>
+    public float SimulationTime { get; private set; }
+    public int MaximumCarCount => MaximumCars;
 
     public void Update(float deltaTime)
     {
@@ -117,8 +120,104 @@ public sealed class TrafficSimulation
         }
     }
 
+    /// <summary>
+    /// Layer 11 add-car command. Reuses the exact safe-entry spawn used
+    /// by automatic demand: the car appears off-screen only when the
+    /// entry is clear, and the hard fleet cap is never exceeded.
+    /// With a preferred route (mouse click on a road) only that
+    /// route's entry is tried, so the car really joins the clicked
+    /// road or the command is refused; without one, entries are tried
+    /// in round-robin order.
+    /// </summary>
+    /// <returns>True when a car was actually added.</returns>
+    public bool TryAddCar(Route? preferredRoute = null)
+    {
+        if (_cars.Count >= MaximumCars)
+            return false;
+        return TrySpawnCar(preferredRoute);
+    }
+
+    /// <summary>
+    /// Layer 11 force-signal command. With no argument every
+    /// intersection ends its current green early (preserving phase
+    /// stagger); with an argument only that intersection does. Yellow
+    /// and all-red always run in full — see SignalClock.RequestAdvance.
+    /// </summary>
+    /// <returns>How many greens were shortened (0 while clearing).</returns>
+    public int ForceSignal(Intersection? only = null)
+    {
+        int advanced = 0;
+        foreach (Intersection intersection in _network.Intersections)
+        {
+            if (only is not null && intersection != only)
+                continue;
+            if (intersection.Signals.RequestAdvance())
+                advanced++;
+        }
+        return advanced;
+    }
+
+    /// <summary>
+    /// Deterministic reset: same initial cars, signal phases, counters
+    /// and extension prepopulation as a fresh simulation with the
+    /// current visible rect.
+    /// </summary>
+    public void Reset()
+    {
+        _cars.Clear();
+        _yellowCommitments.Clear();
+        _nextRouteIndex = 0;
+        _nextColourIndex = 0;
+        _nextVehicleIndex = 0;
+        _nextSpeedIndex = 0;
+        _spawnTimer = 0f;
+        TotalSpawned = 0;
+        TotalDespawned = 0;
+        TotalYellowCommitments = 0;
+        SimulationTime = 0f;
+        foreach (Intersection intersection in _network.Intersections)
+            intersection.Signals.Reset();
+        BuildInitialCars();
+        Prepopulate(_visibleRect, VisibleWorldRect.Core(City.Width, City.Height));
+    }
+
+    /// <summary>Intersection whose box (with a click margin) contains
+    /// the world point, or null. Used by mouse picking.</summary>
+    public Intersection? IntersectionAt(float worldX, float worldY, float margin = 90f) =>
+        _network.Intersections.FirstOrDefault(intersection =>
+            worldX >= intersection.VerticalRoad.X0 - margin &&
+            worldX <= intersection.VerticalRoad.X1 + margin &&
+            worldY >= intersection.HorizontalRoad.Y0 - margin &&
+            worldY <= intersection.HorizontalRoad.Y1 + margin);
+
+    /// <summary>Nearest route lane within click distance of the world
+    /// point, or null when the click was not on a road.</summary>
+    public Route? RouteAt(float worldX, float worldY, float maxDistance = 55f)
+    {
+        Route? best = null;
+        float bestDistance = maxDistance;
+        foreach (Route route in _network.StraightRoutes)
+        {
+            float distance = route.IsEastWest
+                ? Math.Abs(worldY - route.Start.Y)
+                : Math.Abs(worldX - route.Start.X);
+            bool alongRoad = route.IsEastWest
+                ? worldX >= Math.Min(route.Start.X, route.End.X) &&
+                  worldX <= Math.Max(route.Start.X, route.End.X)
+                : worldY >= Math.Min(route.Start.Y, route.End.Y) &&
+                  worldY <= Math.Max(route.Start.Y, route.End.Y);
+            if (alongRoad && distance < bestDistance)
+            {
+                best = route;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     private void UpdateStep(float deltaTime)
     {
+        SimulationTime += deltaTime;
         foreach (Intersection intersection in _network.Intersections)
             intersection.Signals.Update(deltaTime);
 
@@ -485,16 +584,30 @@ public sealed class TrafficSimulation
         return exit + OffScreenMargin;
     }
 
-    private void TrySpawnCar()
+    private bool TrySpawnCar(Route? preferredRoute = null)
     {
-        // Try each entry once. Spawn just outside the visible rect so
-        // the car drives in from off-screen at any window aspect. If
-        // every entry is blocked, wait instead of forcing a car on top
-        // of another one.
-        for (int attempt = 0; attempt < _network.StraightRoutes.Count; attempt++)
+        // Try each entry once, preferred route first. Spawn just
+        // outside the visible rect so the car drives in from off-screen
+        // at any window aspect. If every entry is blocked, wait instead
+        // of forcing a car on top of another one.
+        var order = new List<Route>();
+        if (preferredRoute is not null)
+            order.Add(preferredRoute);
+        for (int attempt = 0;
+             preferredRoute is null && attempt < _network.StraightRoutes.Count;
+             attempt++)
         {
-            Route route = _network.StraightRoutes[_nextRouteIndex];
-            _nextRouteIndex = (_nextRouteIndex + 1) % _network.StraightRoutes.Count;
+            Route candidate = _network.StraightRoutes[
+                (_nextRouteIndex + attempt) % _network.StraightRoutes.Count];
+            if (!order.Contains(candidate))
+                order.Add(candidate);
+        }
+
+        foreach (Route route in order)
+        {
+            _nextRouteIndex =
+                (_network.StraightRoutes.ToList().IndexOf(route) + 1) %
+                _network.StraightRoutes.Count;
 
             float spawnDistance = Math.Max(0f, EntryDistance(route) - OffScreenMargin);
             bool entryClear = _cars
@@ -508,8 +621,9 @@ public sealed class TrafficSimulation
             float cruiseSpeed = 82f + (_nextSpeedIndex++ % 5) * 4f;
             _cars.Add(CreateCar(route, spawnDistance, cruiseSpeed, cruiseSpeed * 0.65f));
             TotalSpawned++;
-            return;
+            return true;
         }
+        return false;
     }
 
     /// <summary>

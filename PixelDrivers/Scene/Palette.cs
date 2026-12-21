@@ -96,6 +96,11 @@ public static class Palette
     public static readonly Color4 SignA = Rgb(220, 164, 72);
     public static readonly Color4 SignB = Rgb(92, 148, 176);
     public static readonly Color4 Manhole = Rgb(42, 47, 56);
+    // Layer 11 controls overlay: dark panel, pale text, warm accent.
+    public static readonly Color4 HudPanel = new(30 / 255f, 34 / 255f, 42 / 255f, 0.90f);
+    public static readonly Color4 HudText = Rgb(240, 238, 228);
+    public static readonly Color4 HudAccent = Rgb(250, 196, 82);
+    public static readonly Color4 HudMuted = Rgb(178, 184, 194);
 
     private static Color4 Rgb(int r, int g, int b)
         => new Color4(r / 255f, g / 255f, b / 255f, 1f);

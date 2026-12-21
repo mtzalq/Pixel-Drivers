@@ -8,7 +8,7 @@
 4. At least four geometric transformations, including translation, rotation, scaling, and reflection or shearing.
 5. Transformation matrices applied inside the vertex shader.
 6. Smooth time-based animation using `deltaTime`.
-7. Keyboard or mouse interaction with at least three commands.
+7. Keyboard or mouse interaction with at least three commands. — Implemented in Layer 11 (`feature/11-controls`): Space pause/resume, +/- and mouse-wheel simulation speed, C add car (safe entry only), T force signal (ends green early; yellow/all-red always run), R deterministic reset, H help overlay, mouse click on an intersection (force that signal) or road (add car on that route), Esc exit.
 8. At least six scene elements, including at least three moving at different speeds.
 9. Organized classes/functions with clear comments; not one large file.
 10. At least two original team innovations.
