@@ -46,20 +46,36 @@ Last updated: 2026-12-23
 ## Layer 12 pedestrians + cloud shadow awaiting Wenza test
 
 - `feature/12-pedestrians-cloud` from layer 11 (`716669f`), not
-  merged and not pushed; local commit only until Wenza approves the
-  upload. Wenza approved starting from the proposed design with the
-  green kept at 6 seconds.
-- Pedestrians (`Scene/Pedestrian.cs`): one per generated crosswalk
-  record in `City.ApproachMarkings` (4 per intersection: 4/16/24/32/36
-  in 1x1/2x2/3x2/4x2/3x3), so new roads get pedestrians
-  automatically. Crossing is parallel to the green axis and starts
-  only when the remaining parallel green covers the full 164 px
-  sidewalk-to-sidewalk crossing plus a 1 s margin; at most two cross
-  per intersection at once; speeds 48/56/64 px/s. A start also waits
-  while a car body blocks the corridor, so a dense-layout queue is
-  never walked through. Primitive figures only: midpoint-circle
-  head/hair, rounded body, Bresenham legs/arms with alternating
-  swing, offset shadow; no textures.
+  merged. The first version (one pedestrian per crosswalk) was
+  pushed to GitHub as remote `dadb3fa` with Wenza approval on
+  2026-12-23; the errand-population enhancement below is a local
+  commit only until Wenza approves the upload. Green stays 6 s.
+- Pedestrians (`Scene/Pedestrian.cs`): a deterministic errand
+  population scaled by intersection count (16/28/36/40/40 in
+  1x1/2x2/3x2/4x2/3x3). A sidewalk graph is built from the road
+  lists (corner nodes, crosswalk endpoint nodes from the generated
+  `City.ApproachMarkings`, and errand entrances along the sidewalks:
+  36/48/50/44/72 per layout), so new roads get corners, crosswalks
+  and errands automatically. Each person spawns at an errand
+  entrance, walks the sidewalks (right-hand lanes, never through
+  buildings or along road lanes) to another entrance, pauses there
+  doing the errand, then picks a new destination, so city life is
+  continuous. Roads are crossed only on generated crosswalks,
+  parallel to the green axis, starting only when the remaining
+  parallel green covers the full 164 px crossing plus setback and
+  a 1 s margin (dense layouts add 0.6 s), the exit corner is clear,
+  and no car body blocks the corridor; at most two cross per
+  intersection in 1x1 and one in multi-intersection layouts;
+  speeds 48/56/64 px/s with a 1.3x hurry while actually on the
+  carriageway. Separation is a hard rule: no step is taken that
+  brings anybody within 18 px of another pedestrian, with
+  repulsion steering, right-hand bias, spread waiting bays,
+  waiters stepping aside for a crosser, a reserved crossing
+  corridor/exit, corner queueing, and stuck detection that
+  reroutes a blocked walker. Primitive figures only:
+  midpoint-circle head/hair, rounded body, Bresenham legs/arms
+  with alternating swing, deterministic hat/bag variety and three
+  figure scales; no textures.
 - Cloud shadow (`Scene/CloudShadow.cs`): 3 translucent
   midpoint-ellipse TriangleFan blobs (alpha 0.10/0.12/0.14),
   non-uniform scale + ShearX(0.25), drifting 12 px/s and wrapping
@@ -68,25 +84,34 @@ Last updated: 2026-12-23
 - Both update inside `TrafficSimulation` substeps with the same
   scaled deltaTime as traffic: Pause freezes them, +/- scales them,
   T mid-crossing still clears through yellow + all-red, and R resets
-  them deterministically. Signal timing is unchanged.
-- Verification (2026-12-23): build 0 warnings/0 errors; full
-  `--self-test` PASS including the new `pedestrians-cloud` line
-  (counts 4/16/24/32/36 crosswalks+pedestrians, start rule, T
-  mid-crossing ok in every layout, pause freeze, 2x/0.5x speed
-  scaling, reset, cloud alpha/speed/shear/wrap) and per-layout
-  pedestrian acceptance in the soaks (pedestrianViolations=0,
-  maxSimultaneousCrossing=2, completedCrossings 110/382/286/356/411,
-  pedestrianCarOverlaps=0), with all prior overlap/red/stopped-in-box/
-  conflict counts still 0. Layout signal phases are now reset before
-  each soak so checks cannot leak state into each other. Actual app
-  screenshots under Xvfb inspected: pedestrians-cloud-1x1 (two
-  pedestrians mid-crossing, cloud shadow visible),
-  pedestrians-cloud-2x2 (pedestrians at every intersection),
-  pedestrians-zoom-1x1, resize-wide-1920x800 (fill-window, no bars)
-  in `screenshots-layer12` outside the repo.
+  them deterministically. Signal timing and traffic behaviour are
+  unchanged.
+- Verification (2026-12-23, enhancement): build 0 warnings/0 errors;
+  full `--self-test` PASS including the `pedestrians-cloud` line
+  (counts 16/28/36/40/40 pedestrians, 4/16/24/32/36 crosswalks,
+  36/48/50/44/72 errands, start rule, T mid-crossing ok in every
+  layout, pause freeze, speed scaling, reset, cloud
+  alpha/speed/shear/wrap) and per-layout pedestrian acceptance in
+  the soaks (pedestrianViolations=0, pedestrianCarOverlaps=0,
+  minPedestrianSeparation=18.0px in every layout,
+  maxSimultaneousCrossing 2/1/1/1/1, completedCrossings
+  45/92/87/110/129, errandArrivals 80/60/39/35/45), with all prior
+  overlap/red/stopped-in-box/conflict counts still 0. Actual app
+  screenshots under Xvfb inspected in `screenshots-layer12-people`
+  outside the repo: people-1x1 and people-zoom-1x1 (sidewalk
+  walking, separation, one person mid-crossing on the east
+  crosswalk), people-2x2 (people at every corner/sidewalk),
+  resize-wide-1920x800, resize-tall-900x1300 and
+  resize-small-640x400 (fill-window, no bars, nobody stacked or
+  inside a building).
+- Honest limits: the population lives in the always-visible core
+  city, so the resize extension has buildings/roads but no extra
+  people; corner crowds can still make an individual wait through
+  a green window, and a long-blocked walker reroutes to a nearer
+  errand instead of forcing through.
 - If Wenza rejects this layer, return to `feature/11-controls`;
   `main` unchanged. Next after approval: Layer 13 HUD statistics +
-  Rush Hour.
+  Rush Hour (including the continuous one-piece HUD text fix).
 
 ## Layer 11 controls awaiting Wenza test
 

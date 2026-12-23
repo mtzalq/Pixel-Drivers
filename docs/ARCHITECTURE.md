@@ -51,7 +51,7 @@ Pixel-Drivers/
 - `Scene/SignalHeadRenderer.cs`: draws one compact 56x22 near-side overhead signal strip per approach centred 74 px before the road edge, over its controlled lane only, with lamps r8 at 18 px offsets (red left, yellow centre, green right from the driver's view), a mast arm aligned with the face centre from a post on the driver's right sidewalk, and a subtle dark offset shadow; no halo, chevron tabs, visor lip, or coloured stop-line strip. `GetFaces` exposes the generated placements (4 per intersection) for consistency tests and `Build` generates them once for the full list at one fixed size. `MainWindow` draws signals after cars so passing underneath never hides a face.
 - `Simulation/TrafficNetwork.cs`: builds right-hand straight routes from the configured city, running into the drawn extension beyond the core; each route carries one stop point per intersection passed, from the shared `ApproachGeometry` stop distance.
 - `Simulation/TrafficSimulation.cs`: acceleration/braking, signal stopping with a latched yellow dilemma-zone decision, same-lane queueing, don't-block-the-box exit checks, intersection-occupancy reservation, signal-clock updates, and spawn/despawn just outside the current visible world rect with extension prepopulation at startup and on resize expansion. Traffic demand and initial cars scale across configured routes. Layer 12: it also owns the `PedestrianSystem` and `CloudShadow`, updating both inside each simulation substep with the same scaled deltaTime (pedestrians start against the new signal phase and start-of-step car positions; the cloud wraps against the current visible rect), and `Reset` restores both deterministically.
-- `Scene/Pedestrian.cs`: `Pedestrian` (one per `City.ApproachMarkings` crosswalk record; waiting/crossing state, parallel-green start rule with full-crossing + 1 s margin, corridor-blocked check, primitive figure drawing) and `PedestrianSystem` (generation from the crosswalk records, max-two-crossing-per-intersection cap, crossing counters, batch rebuild).
+- `Scene/Pedestrian.cs`: `Pedestrian` (errand-running figure; waiting/crossing/pause states, parallel-green start rule with full-crossing + 1 s margin, primitive figure drawing with hat/bag variety) and `PedestrianSystem` (sidewalk graph from the road lists: corners, generated crosswalk endpoints, errand entrances; deterministic population scaled by intersections; Dijkstra errand routes; hard 18 px separation with repulsion/right-hand lanes/waiting bays/corner queueing/stuck reroute; crossing cap two in 1x1, one per intersection in multi-intersection layouts; arrival/crossing counters, batch rebuild).
 - `Scene/CloudShadow.cs`: three translucent midpoint-ellipse blobs (alpha 0.10-0.14), non-uniform scale + ShearX(0.25) model matrices, 12 px/s drift wrapping at the visible-rect edge with margin.
 - `Simulation/SelfTest.cs`: headless tests for 1x1, 2x2, 3x2, 4x2, and 3x3 layouts: per-layout consistency counts (arrows/signals/stop lines/crosswalks = 4 per intersection, correct lane), the Layer 07 layout contract (approach order, crosswalk/stop/face distances, arrow caps, no overlaps, buildings clear of roads and each other), direct yellow dilemma-zone cases, fill-window visible-rect math, off-screen spawn/despawn at wide/tall/small sizes, Layer 11 controls checks, Layer 12 pedestrians/cloud checks (counts, start rule, T mid-crossing, pause/speed, cloud wrap), and logic soaks with yellow/red crossing counts, stopped-inside-box checks, geometric conflict checks, and per-frame pedestrian acceptance. Layout signal phases are reset before each soak so checks cannot leak state into each other.
 - `Scene/Car.cs`: route distance/speed state and model matrix; mesh drawing only.
@@ -106,15 +106,21 @@ rect and scaled by framebuffer height; no textures or font files.
 
 ## Layer 12 pedestrians + cloud shadow
 
-`Scene/Pedestrian.cs` generates one pedestrian per crosswalk record
-in `City.ApproachMarkings`, so the consistency rule (D-35) covers
-pedestrians too: a new road's crosswalks get their pedestrians with
-no extra configuration. Crossing is parallel to the green axis and
-starts only when the remaining parallel green covers the 164 px
-crossing plus a 1 s margin inside the unchanged 6 s green; at most
-two cross per intersection. `Scene/CloudShadow.cs` draws three
-translucent midpoint-ellipse fans with a light shear above the
-scene and below the HUD, wrapping against the visible world rect.
+`Scene/Pedestrian.cs` builds a sidewalk graph from the road lists
+(corner nodes, crosswalk endpoint nodes from `City.ApproachMarkings`,
+errand entrances along the sidewalks), so the consistency rule
+(D-35) covers pedestrians too: a new road brings its corners,
+crosswalks and errands with no extra configuration. A deterministic
+population scaled by intersection count (16-40) runs errands on the
+graph: walk the sidewalks to an entrance, pause, pick a new one.
+Roads are crossed only on generated crosswalks, parallel to the
+green axis, starting only when the remaining parallel green covers
+the 164 px crossing plus setback and a 1 s margin inside the
+unchanged 6 s green (dense layouts add 0.6 s), with the exit corner
+clear and the corridor car-free. Every step keeps a hard 18 px
+personal separation. `Scene/CloudShadow.cs` draws three translucent
+midpoint-ellipse fans with a light shear above the scene and below
+the HUD, wrapping against the visible world rect.
 `TrafficSimulation` updates both with the same scaled deltaTime as
 cars and signals, so Layer 11 pause/speed/reset semantics apply
 unchanged. `MainWindow` draws pedestrians after cars, signals after
