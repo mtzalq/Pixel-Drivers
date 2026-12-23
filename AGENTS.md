@@ -25,10 +25,10 @@ This file is the entry point for any human or AI agent continuing the project.
 
 ## Current state
 
-The city, roads, buildings, six vehicle types, signal cycle, stopping at red, queueing, five primitive types, lecture raster algorithms, and shear/reflection transforms already exist (layers 01-10, unmerged snapshots awaiting Wenza test/approval). Layer 11 (`feature/11-controls`) adds pause/speed/add-car/force-signal/reset/help/mouse controls with a primitive-drawn overlay. Pedestrians, cloud shadows, HUD statistics, and rush hour are still missing.
+The city, roads, buildings, six vehicle types, signal cycle, stopping at red, queueing, five primitive types, lecture raster algorithms, and shear/reflection transforms already exist (layers 01-10, unmerged snapshots awaiting Wenza test/approval). Layer 11 (`feature/11-controls`) adds pause/speed/add-car/force-signal/reset/help/mouse controls with a primitive-drawn overlay. Layer 12 (`feature/12-pedestrians-cloud`) adds one pedestrian per generated crosswalk (parallel-green crossing, start only with full crossing + 1 s margin inside the unchanged 6 s green, max two crossing per intersection, 48/56/64 px/s) and a 3-blob translucent midpoint-ellipse cloud shadow (alpha 0.10-0.14, light shear, 12 px/s, wraps at the visible edge), both on the same scaled deltaTime as traffic. HUD statistics and rush hour are still missing.
 
 ## Build and run
 
 - Open `PixelDrivers.sln` in Visual Studio and press F5, or run the project with the .NET SDK.
 - The project targets the framework declared in `PixelDrivers/PixelDrivers.csproj` and restores OpenTK from NuGet.
-- Controls: Space pause, +/- speed, C add car, T force signal, R reset, H help, click intersection/road, mouse wheel speed, Esc closes.
+- Controls: Space pause, +/- speed, C add car, T force signal, R reset, H help, click intersection/road, mouse wheel speed, Esc closes. Pause/speed also freeze/scale pedestrians and the cloud shadow.

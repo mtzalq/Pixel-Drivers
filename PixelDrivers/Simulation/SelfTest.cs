@@ -17,7 +17,13 @@ namespace PixelDrivers.Simulation;
 /// gaps, red-light behaviour,
 /// yellow dilemma-zone entries, cars stopped inside an intersection box,
 /// geometric car overlap/conflicts, queue formation/discharge, and
-/// spawn/despawn. This verifies scaling for the tested layouts; it does not
+/// spawn/despawn. Layer 12 adds pedestrian acceptance in every layout
+/// (never in the road against a conflicting green, at most two
+/// crossing per intersection, crossings completing, no pedestrian/car
+/// body overlap) plus a dedicated pedestrians/cloud check (counts grow
+/// with intersections, start-window rule, T mid-crossing, pause/speed
+/// freezing and scaling, cloud alpha/speed/shear/wrap). This verifies
+/// scaling for the tested layouts; it does not
 /// claim that arbitrarily dense road spacing will remain readable or free
 /// of queue spillback.
 /// </summary>
@@ -40,7 +46,13 @@ public static class SelfTest
         int QueueObservations,
         int DischargedCars,
         int Spawned,
-        int Despawned)
+        int Despawned,
+        int Pedestrians,
+        int Crosswalks,
+        int PedestrianViolations,
+        int MaxSimultaneousCrossing,
+        int CompletedCrossings,
+        int PedestrianCarOverlaps)
     {
         public bool Passed =>
             OverlapViolations == 0 &&
@@ -51,7 +63,14 @@ public static class SelfTest
             QueueObservations > 0 &&
             DischargedCars > 0 &&
             Spawned > 0 &&
-            Despawned > 0;
+            Despawned > 0 &&
+            Pedestrians == 4 * Intersections &&
+            Crosswalks == 4 * Intersections &&
+            PedestrianViolations == 0 &&
+            MaxSimultaneousCrossing <= PedestrianSystem.MaxCrossingPerIntersection &&
+            MaxSimultaneousCrossing > 0 &&
+            CompletedCrossings > 0 &&
+            PedestrianCarOverlaps == 0;
     }
 
     public static int Run()
@@ -135,8 +154,14 @@ public static class SelfTest
         Console.WriteLine(
             $"SELF-TEST controls {(controlsPassed ? "PASS" : "FAIL")} {controlsDetail}");
 
+        bool pedestriansPassed = CheckPedestriansAndCloud(
+            layouts, out string pedestriansDetail);
+        Console.WriteLine(
+            $"SELF-TEST pedestrians-cloud {(pedestriansPassed ? "PASS" : "FAIL")} " +
+            pedestriansDetail);
+
         bool allPassed = dilemmaPassed && viewportPassed && spawnPassed &&
-                         graphicsPassed && controlsPassed;
+                         graphicsPassed && controlsPassed && pedestriansPassed;
         foreach (Layout layout in layouts)
         {
             bool consistent = CheckConsistency(layout, out string consistencyDetail);
@@ -163,6 +188,12 @@ public static class SelfTest
                 $"  queueObservations={result.QueueObservations} " +
                 $"dischargedCars={result.DischargedCars} " +
                 $"spawned={result.Spawned} despawned={result.Despawned}");
+            Console.WriteLine(
+                $"  crosswalks={result.Crosswalks} pedestrians={result.Pedestrians} " +
+                $"pedestrianViolations={result.PedestrianViolations} " +
+                $"maxSimultaneousCrossing={result.MaxSimultaneousCrossing} " +
+                $"completedCrossings={result.CompletedCrossings} " +
+                $"pedestrianCarOverlaps={result.PedestrianCarOverlaps}");
         }
 
         Console.WriteLine($"SELF-TEST {(allPassed ? "PASS" : "FAIL")}");
@@ -170,6 +201,199 @@ public static class SelfTest
     }
 
 
+
+
+    /// <summary>
+    /// Layer 12 evidence: one pedestrian per generated crosswalk in
+    /// every layout (counts grow with intersections), the three
+    /// walking speeds and 164 px crossing, the start-window rule
+    /// against the unchanged 6 s green, T forced mid-crossing reaching
+    /// the sidewalk before the conflicting green in every layout,
+    /// pause freezing and +/- scaling pedestrians and cloud with
+    /// traffic, deterministic reset, and the cloud shadow itself
+    /// (3 blobs, alpha 0.10-0.14, 12 px/s, light shear, edge wrap).
+    /// </summary>
+    private static bool CheckPedestriansAndCloud(
+        Layout[] layouts, out string detail)
+    {
+        // Counts grow with intersections; exactly one pedestrian per
+        // crosswalk record; speeds and crossing distance as designed.
+        bool countsOk = true;
+        int previousIntersections = 0;
+        var countParts = new List<string>();
+        foreach (Layout layout in layouts)
+        {
+            var sim = new TrafficSimulation(layout.City);
+            int intersections = layout.City.Intersections.Count;
+            countsOk &= intersections > previousIntersections &&
+                sim.Pedestrians.CrosswalkCount == 4 * intersections &&
+                sim.Pedestrians.Pedestrians.Count == 4 * intersections &&
+                sim.Pedestrians.Pedestrians
+                    .Select(ped => (ped.IntersectionId, ped.Marking.Direction))
+                    .Distinct().Count() == 4 * intersections &&
+                sim.Pedestrians.Pedestrians.All(ped =>
+                    Math.Abs(ped.CrossingDistance - 164f) < 0.01f);
+            previousIntersections = intersections;
+            countParts.Add(
+                $"{layout.Name}:{sim.Pedestrians.CrosswalkCount}cw/" +
+                $"{sim.Pedestrians.Pedestrians.Count}ped");
+        }
+        var speedSim = new TrafficSimulation(new City());
+        bool speedsOk = speedSim.Pedestrians.Pedestrians
+            .Select(ped => ped.Speed).Distinct().OrderBy(speed => speed)
+            .SequenceEqual(new[] { 48f, 56f, 64f });
+
+        // Start-window rule: full 6 s green always suffices, exactly
+        // crossing+margin suffices, anything less does not start.
+        bool startRuleOk =
+            Pedestrian.CanStartCrossing(6f, 48f, 164f) &&
+            Pedestrian.CanStartCrossing(164f / 48f + 1f, 48f, 164f) &&
+            !Pedestrian.CanStartCrossing(164f / 48f + 0.99f, 48f, 164f) &&
+            !Pedestrian.CanStartCrossing(4f, 48f, 164f) &&
+            Pedestrian.CanStartCrossing(164f / 64f + 1f, 64f, 164f) &&
+            SignalClock.GreenTime == 6f;
+
+        // T during a crossing, worst case slowest pedestrian just
+        // started, in every layout: yellow+all-red (5 s) must still
+        // deliver them to the far sidewalk before conflicting green.
+        bool forceOk = true;
+        var forceParts = new List<string>();
+        foreach (Layout layout in layouts)
+        {
+            // Layout cities are shared between checks; restore the
+            // deterministic initial signal phases before each run so
+            // one check cannot change another check's starting state.
+            foreach (Intersection intersection in layout.City.Intersections)
+                intersection.Signals.Reset();
+            var sim = new TrafficSimulation(layout.City);
+            Pedestrian? forced = null;
+            var wasCrossing = new HashSet<Pedestrian>();
+            for (int frame = 0; frame < 60 * 180 && forced is null; frame++)
+            {
+                sim.Update(1f / 60f);
+                foreach (Pedestrian ped in sim.Pedestrians.Pedestrians)
+                {
+                    if (ped.IsCrossing && !wasCrossing.Contains(ped) &&
+                        ped.Speed == 48f)
+                    {
+                        forced = ped;
+                        break;
+                    }
+                }
+                wasCrossing = sim.Pedestrians.Pedestrians
+                    .Where(ped => ped.IsCrossing).ToHashSet();
+            }
+            bool layoutOk = forced is not null;
+            if (forced is not null)
+            {
+                Intersection intersection = sim.Intersections.Single(
+                    candidate => candidate.Id == forced.IntersectionId);
+                layoutOk &= sim.ForceSignal(intersection) == 1;
+                bool arrivedBeforeGreen = false;
+                for (int frame = 0; frame < 60 * 10; frame++)
+                {
+                    sim.Update(1f / 60f);
+                    if (forced.IsInRoad && forced.ConflictingGreen)
+                        layoutOk = false;
+                    if (!forced.IsCrossing)
+                    {
+                        arrivedBeforeGreen = !forced.ConflictingGreen;
+                        break;
+                    }
+                }
+                layoutOk &= arrivedBeforeGreen;
+            }
+            forceOk &= layoutOk;
+            forceParts.Add($"{layout.Name}:{(layoutOk ? "ok" : "FAIL")}");
+        }
+
+        // Pause freezes pedestrians and cloud; 2x for half the frames
+        // and 0.5x for double the frames land exactly where 1x does.
+        var pauseSim = new TrafficSimulation(new City());
+        for (int frame = 0; frame < 90; frame++) pauseSim.Update(1f / 60f);
+        var pedSnapshot = pauseSim.Pedestrians.Pedestrians
+            .Select(ped => ped.Position).ToList();
+        Vector2 cloudSnapshot = pauseSim.CloudShadow.Centre;
+        var pauseControls = new SimulationControls();
+        pauseControls.TogglePause();
+        pauseSim.Update(pauseControls.ScaleDelta(10f));
+        bool pauseOk =
+            pauseSim.Pedestrians.Pedestrians.Select(ped => ped.Position)
+                .SequenceEqual(pedSnapshot) &&
+            pauseSim.CloudShadow.Centre == cloudSnapshot;
+
+        bool SamePedestriansAndCloud(
+            TrafficSimulation a, TrafficSimulation b) =>
+            a.Pedestrians.Pedestrians.Zip(b.Pedestrians.Pedestrians).All(pair =>
+                Vector2.Distance(pair.First.Position, pair.Second.Position) < 0.01f &&
+                pair.First.IsCrossing == pair.Second.IsCrossing) &&
+            Vector2.Distance(a.CloudShadow.Centre, b.CloudShadow.Centre) < 0.01f &&
+            a.Pedestrians.CompletedCrossings == b.Pedestrians.CompletedCrossings;
+
+        var baseSim = new TrafficSimulation(new City());
+        var fastSim = new TrafficSimulation(new City());
+        var slowSim = new TrafficSimulation(new City());
+        var fastControls = new SimulationControls();
+        fastControls.Faster(); fastControls.Faster(); // 2x
+        var slowControls = new SimulationControls();
+        slowControls.Slower(); // 0.5x
+        for (int frame = 0; frame < 240; frame++) baseSim.Update(1f / 60f);
+        for (int frame = 0; frame < 120; frame++)
+            fastSim.Update(fastControls.ScaleDelta(1f / 60f));
+        for (int frame = 0; frame < 480; frame++)
+            slowSim.Update(slowControls.ScaleDelta(1f / 60f));
+        bool speedScaleOk = SamePedestriansAndCloud(baseSim, fastSim) &&
+                            SamePedestriansAndCloud(baseSim, slowSim) &&
+                            baseSim.Pedestrians.CompletedCrossings > 0;
+
+        // Reset restores pedestrians and cloud deterministically.
+        baseSim.Reset();
+        var freshSim = new TrafficSimulation(new City());
+        bool resetOk = SamePedestriansAndCloud(baseSim, freshSim) &&
+                       baseSim.Pedestrians.StartedCrossings == 0;
+
+        // Cloud shadow: 3 translucent ellipse fans, 12 px/s drift,
+        // light shear in the model matrix, wrap at the visible edge.
+        var cloud = new CloudShadow();
+        var meshes = cloud.BuildBlobMeshes();
+        bool cloudOk =
+            cloud.Blobs.Count == 3 &&
+            cloud.Blobs.All(blob => blob.Alpha >= 0.10f && blob.Alpha <= 0.14f) &&
+            meshes.Count == 3 &&
+            meshes.All(mesh => mesh.Primitive == PrimitiveType.TriangleFan &&
+                               mesh.VertexCount > 10) &&
+            CloudShadow.Speed == 12f;
+        Vector2 cloudStart = cloud.Centre;
+        cloud.Update(10f, VisibleWorldRect.Core(City.Width, City.Height));
+        cloudOk &= Math.Abs(cloud.Centre.X - cloudStart.X - 120f) < 0.01f;
+        Vector2 shearedTop = Transforms.Apply(
+            cloud.ModelFor(cloud.Blobs[0]), new Vector2(0f, 1f));
+        cloudOk &= Math.Abs(shearedTop.X -
+                (cloud.Centre.X + CloudShadow.Shear * cloud.Blobs[0].RadiusY)) < 0.01f &&
+            Math.Abs(shearedTop.Y -
+                (cloud.Centre.Y + cloud.Blobs[0].RadiusY)) < 0.01f;
+        bool wrapped = false;
+        float previousX = cloud.Centre.X;
+        for (int frame = 0; frame < 60 * 240; frame++)
+        {
+            cloud.Update(1f / 60f,
+                VisibleWorldRect.Core(City.Width, City.Height));
+            if (cloud.Centre.X < previousX - 1f)
+                wrapped = true;
+            previousX = cloud.Centre.X;
+        }
+        cloudOk &= wrapped;
+
+        detail =
+            $"counts={string.Join(",", countParts)} speeds48/56/64={speedsOk} " +
+            $"crossing164px startRule={startRuleOk} green6s " +
+            $"forceMidCrossing={string.Join(",", forceParts)} " +
+            $"pauseFreeze={pauseOk} speedScale={speedScaleOk} reset={resetOk} " +
+            $"cloudBlobs=3 alpha0.10-0.14 speed12px/s shear={CloudShadow.Shear} " +
+            $"wrap={wrapped}";
+        return countsOk && speedsOk && startRuleOk && forceOk &&
+               pauseOk && speedScaleOk && resetOk && cloudOk;
+    }
 
     /// <summary>
     /// Layer 11 controls evidence: pause freezes scaled delta, speed
@@ -744,6 +968,10 @@ public static class SelfTest
 
     private static Result RunLayout(Layout layout)
     {
+        // Shared layout city: earlier checks advance its signal
+        // clocks, so restore deterministic initial phases first.
+        foreach (Intersection intersection in layout.City.Intersections)
+            intersection.Signals.Reset();
         var simulation = new TrafficSimulation(layout.City);
         const float deltaTime = 1f / 60f;
         int frames = layout.SimulatedSeconds * 60;
@@ -756,6 +984,9 @@ public static class SelfTest
         int queueObservations = 0;
         int dischargedCars = 0;
         int maxCars = 0;
+        int pedestrianViolations = 0;
+        int maxSimultaneousCrossing = 0;
+        int pedestrianCarOverlaps = 0;
         float minimumBumperGap = float.MaxValue;
 
         var wasStoppedInQueue = new HashSet<Car>();
@@ -839,6 +1070,35 @@ public static class SelfTest
             }
 
             conflictViolations += CountGeometricConflicts(simulation.Cars);
+
+            // Layer 12 acceptance, checked every frame of the soak: a
+            // pedestrian is never in the carriageway while the cars
+            // crossing their path have green (so every crossing also
+            // completes before that green), at most two cross per
+            // intersection at once, and no pedestrian body overlaps a
+            // car body.
+            foreach (var group in simulation.Pedestrians.Pedestrians
+                         .GroupBy(pedestrian => pedestrian.IntersectionId))
+            {
+                maxSimultaneousCrossing = Math.Max(
+                    maxSimultaneousCrossing,
+                    group.Count(pedestrian => pedestrian.IsCrossing));
+            }
+            foreach (Pedestrian pedestrian in simulation.Pedestrians.Pedestrians)
+            {
+                if (pedestrian.IsInRoad && pedestrian.ConflictingGreen)
+                    pedestrianViolations++;
+                foreach (Car car in simulation.Cars)
+                {
+                    float halfX = car.Route.IsEastWest
+                        ? Car.Length * 0.5f : Car.Width * 0.5f;
+                    float halfY = car.Route.IsEastWest
+                        ? Car.Width * 0.5f : Car.Length * 0.5f;
+                    if (Math.Abs(pedestrian.Position.X - car.Position.X) < halfX + 8f &&
+                        Math.Abs(pedestrian.Position.Y - car.Position.Y) < halfY + 8f)
+                        pedestrianCarOverlaps++;
+                }
+            }
         }
 
         return new Result(
@@ -856,7 +1116,13 @@ public static class SelfTest
             queueObservations,
             dischargedCars,
             simulation.TotalSpawned,
-            simulation.TotalDespawned);
+            simulation.TotalDespawned,
+            simulation.Pedestrians.Pedestrians.Count,
+            simulation.Pedestrians.CrosswalkCount,
+            pedestrianViolations,
+            maxSimultaneousCrossing,
+            simulation.Pedestrians.CompletedCrossings,
+            pedestrianCarOverlaps);
     }
 
     /// <summary>

@@ -20,6 +20,8 @@ public sealed class MainWindow : GameWindow
     private ShapeBatch _buildingShadowMesh = null!;
     private ShapeBatch _roofMesh = null!;
     private ShapeBatch _signalBatch = null!;
+    private readonly ShapeBatch _pedestrianBatch = new();
+    private List<ShapeBatch> _cloudBlobMeshes = new();
     private readonly List<ShapeBatch> _lampFans = new();
     private readonly List<ShapeBatch> _faceLoops = new();
 
@@ -65,6 +67,7 @@ public sealed class MainWindow : GameWindow
         );
         _simulation = new TrafficSimulation(_city, CurrentVisibleRect());
         _signalBatch = new ShapeBatch();
+        _cloudBlobMeshes = _simulation.CloudShadow.BuildBlobMeshes();
         foreach (VehicleType type in Enum.GetValues<VehicleType>())
             _carShadowMeshes[type] = Car.BuildShadowMesh(type);
         _buildingShadowMesh = BuildUnitSquare(Palette.CastShadow);
@@ -282,7 +285,12 @@ public sealed class MainWindow : GameWindow
             _renderer.Draw(mesh, car.Model, _view, projection);
         }
 
-        // Signals last: housing Triangles, lamp TriangleFans, and
+        // Layer 12 pedestrians above the cars they cross in front of
+        // (never in front of a conflicting green; see Pedestrian).
+        _simulation.Pedestrians.BuildBatch(_pedestrianBatch);
+        _renderer.Draw(_pedestrianBatch, Matrix4.Identity, _view, projection);
+
+        // Signals: housing Triangles, lamp TriangleFans, and
         // backplate LineLoops, rebuilt each frame for lamp colours.
         SignalHeadRenderer.Build(
             _signalBatch, _lampFans, _faceLoops, _simulation.Intersections);
@@ -291,6 +299,17 @@ public sealed class MainWindow : GameWindow
             _renderer.Draw(fan, Matrix4.Identity, _view, projection);
         foreach (ShapeBatch loop in _faceLoops)
             _renderer.Draw(loop, Matrix4.Identity, _view, projection);
+
+        // Layer 12 cloud shadow above city/cars/pedestrians/signals,
+        // below the HUD: three translucent midpoint-ellipse fans,
+        // scaled and lightly sheared (see CloudShadow).
+        for (int i = 0; i < _cloudBlobMeshes.Count; i++)
+        {
+            _renderer.Draw(_cloudBlobMeshes[i],
+                _simulation.CloudShadow.ModelFor(
+                    _simulation.CloudShadow.Blobs[i]),
+                _view, projection);
+        }
 
         // Controls overlay last, anchored to the visible rect.
         _hud.Build(visible, FramebufferSize.Y, _controls.Paused,

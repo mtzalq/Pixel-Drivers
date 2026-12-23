@@ -96,6 +96,30 @@ public static class Palette
     public static readonly Color4 SignA = Rgb(220, 164, 72);
     public static readonly Color4 SignB = Rgb(92, 148, 176);
     public static readonly Color4 Manhole = Rgb(42, 47, 56);
+    // Layer 12 pedestrians: saturated clothing so a 20 px figure reads
+    // on asphalt and on the pale crosswalk bars, with varied skin/hair.
+    public static readonly Color4[] PedestrianClothing =
+    {
+        Rgb(214, 72, 60), Rgb(44, 102, 178), Rgb(240, 182, 68),
+        Rgb(70, 158, 96), Rgb(150, 84, 178), Rgb(238, 122, 66),
+        Rgb(36, 150, 160), Rgb(196, 84, 122)
+    };
+    public static readonly Color4[] PedestrianSkin =
+    {
+        Rgb(242, 201, 160), Rgb(222, 172, 128),
+        Rgb(188, 132, 92), Rgb(140, 96, 64)
+    };
+    public static readonly Color4[] PedestrianHair =
+    {
+        Rgb(52, 40, 32), Rgb(96, 68, 44), Rgb(30, 28, 30),
+        Rgb(150, 116, 72), Rgb(110, 110, 116)
+    };
+    public static readonly Color4 PedestrianTrousers = Rgb(52, 58, 74);
+
+    /// <summary>Layer 12 cloud shadow tint at a blob's alpha (0.10-0.14).</summary>
+    public static Color4 CloudShadow(float alpha) =>
+        new(28 / 255f, 36 / 255f, 54 / 255f, alpha);
+
     // Layer 11 controls overlay: dark panel, pale text, warm accent.
     public static readonly Color4 HudPanel = new(30 / 255f, 34 / 255f, 42 / 255f, 0.90f);
     public static readonly Color4 HudText = Rgb(240, 238, 228);

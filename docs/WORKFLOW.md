@@ -58,10 +58,11 @@ baseline + configurable intersections + single-intersection traffic = main
 | 9 | `feature/09-vehicle-city-visuals` | Bigger detailed cars, asphalt detail, parapet roofs/entrances, grass/trees inspired by top-down 2D games | Implemented from layer 8; awaiting Wenza test, not merged |
 | 10 | `feature/10-vehicle-city-visuals-v2` | Six vehicle silhouettes in one collision envelope; building families, parking/courtyards, street furniture, clustered greenery | Implemented from layer 9; awaiting Wenza test, not merged |
 | 11 | `feature/11-controls` | Pause/speed/add-car/force-signal/reset/help keyboard+mouse controls with primitive-drawn overlay | Implemented from layer 10; awaiting Wenza test, not merged |
+| 12 | `feature/12-pedestrians-cloud` | One pedestrian per generated crosswalk (parallel-green, start-margin rule, max two crossing per intersection) + 3-blob translucent cloud shadow | Implemented from layer 11; awaiting Wenza test, not merged, not pushed |
 
 ### Layer rules
 
-- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/12-<short-name>`) so branch lists sort in layer order, documentation-only work
+- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/13-<short-name>`) so branch lists sort in layer order, documentation-only work
   `docs/<short-name>`, fixes `fix/<short-name>`, and compatibility trials
   `integration/<combination>`.
 - Start a dependent layer from the latest accepted layer it needs. For

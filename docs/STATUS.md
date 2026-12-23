@@ -1,6 +1,6 @@
 # Project Status
 
-Last updated: 2026-12-20
+Last updated: 2026-12-23
 
 ## Working now
 
@@ -30,9 +30,10 @@ Last updated: 2026-12-20
   north-south queues form and discharge soon after launch.
 - `Esc` closes the window.
 - Headless logic self-test: `dotnet run --project PixelDrivers -- --self-test`
-  simulates 1x1 and 2x2 layouts for ten minutes each and 3x2/3x3 layouts
-  for five minutes each, checking queue gaps, red crossings, geometric
-  conflicts, queue formation/discharge, and spawn/despawn.
+  simulates 1x1 and 2x2 layouts for ten minutes each and 3x2/4x2/3x3
+  layouts for five minutes each, checking queue gaps, red crossings,
+  geometric conflicts, queue formation/discharge, spawn/despawn, and
+  (Layer 12) pedestrian safety/counts and the cloud shadow.
 - Verified 2026-12-20: build succeeded with 0 warnings/0 errors; self-test
   PASS over 600 simulated seconds (minimum bumper gap 16.0 px, 0 overlap
   violations, 0 red crossings, 0 conflict violations, queues discharged,
@@ -41,6 +42,51 @@ Last updated: 2026-12-20
   and visible queues without overlap. Wenza then visually tested and
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
+
+## Layer 12 pedestrians + cloud shadow awaiting Wenza test
+
+- `feature/12-pedestrians-cloud` from layer 11 (`716669f`), not
+  merged and not pushed; local commit only until Wenza approves the
+  upload. Wenza approved starting from the proposed design with the
+  green kept at 6 seconds.
+- Pedestrians (`Scene/Pedestrian.cs`): one per generated crosswalk
+  record in `City.ApproachMarkings` (4 per intersection: 4/16/24/32/36
+  in 1x1/2x2/3x2/4x2/3x3), so new roads get pedestrians
+  automatically. Crossing is parallel to the green axis and starts
+  only when the remaining parallel green covers the full 164 px
+  sidewalk-to-sidewalk crossing plus a 1 s margin; at most two cross
+  per intersection at once; speeds 48/56/64 px/s. A start also waits
+  while a car body blocks the corridor, so a dense-layout queue is
+  never walked through. Primitive figures only: midpoint-circle
+  head/hair, rounded body, Bresenham legs/arms with alternating
+  swing, offset shadow; no textures.
+- Cloud shadow (`Scene/CloudShadow.cs`): 3 translucent
+  midpoint-ellipse TriangleFan blobs (alpha 0.10/0.12/0.14),
+  non-uniform scale + ShearX(0.25), drifting 12 px/s and wrapping
+  edge-to-edge with margin against the visible world rect, drawn
+  above city/cars/pedestrians/signals and below the HUD.
+- Both update inside `TrafficSimulation` substeps with the same
+  scaled deltaTime as traffic: Pause freezes them, +/- scales them,
+  T mid-crossing still clears through yellow + all-red, and R resets
+  them deterministically. Signal timing is unchanged.
+- Verification (2026-12-23): build 0 warnings/0 errors; full
+  `--self-test` PASS including the new `pedestrians-cloud` line
+  (counts 4/16/24/32/36 crosswalks+pedestrians, start rule, T
+  mid-crossing ok in every layout, pause freeze, 2x/0.5x speed
+  scaling, reset, cloud alpha/speed/shear/wrap) and per-layout
+  pedestrian acceptance in the soaks (pedestrianViolations=0,
+  maxSimultaneousCrossing=2, completedCrossings 110/382/286/356/411,
+  pedestrianCarOverlaps=0), with all prior overlap/red/stopped-in-box/
+  conflict counts still 0. Layout signal phases are now reset before
+  each soak so checks cannot leak state into each other. Actual app
+  screenshots under Xvfb inspected: pedestrians-cloud-1x1 (two
+  pedestrians mid-crossing, cloud shadow visible),
+  pedestrians-cloud-2x2 (pedestrians at every intersection),
+  pedestrians-zoom-1x1, resize-wide-1920x800 (fill-window, no bars)
+  in `screenshots-layer12` outside the repo.
+- If Wenza rejects this layer, return to `feature/11-controls`;
+  `main` unchanged. Next after approval: Layer 13 HUD statistics +
+  Rush Hour.
 
 ## Layer 11 controls awaiting Wenza test
 
@@ -454,8 +500,9 @@ Last updated: 2026-12-20
 
 - Cars do not turn yet; routes are straight only in this step.
 - (Layer 08, awaiting test) five primitive types, lecture algorithms, shear/reflection.
-- Pedestrians, cloud shadows, HUD statistics, and Rush Hour are not
-  implemented. Controls are implemented in Layer 11.
+- HUD statistics and Rush Hour are not implemented. Controls are
+  implemented in Layer 11; pedestrians and the cloud shadow in
+  Layer 12.
 - Deferred proposals in `docs/ADDITIONAL-FEATURES.md` remain proposals.
 - Final report, screenshots, and submission package are pending.
 
@@ -477,13 +524,15 @@ Last updated: 2026-12-20
 
 ## Next step
 
-Wenza tests `feature/11-controls` in Visual Studio: Git > Fetch,
-Git > Manage Branches, check out `origin/feature/11-controls`,
-press F5, then Space pause/resume, +/- speed, C add car, T force
-signal, R reset, H help, click the intersection and a road, mouse
-wheel speed, resize wide/tall/small, Esc. Merge only after his
-approval; if rejected, check out `feature/10-vehicle-city-visuals-v2`.
-Next layer after approval: 12 pedestrians + cloud shadow.
+Wenza tests `feature/12-pedestrians-cloud` in Visual Studio once he
+approves pushing it: Git > Fetch, Git > Manage Branches, check out
+`origin/feature/12-pedestrians-cloud`, press F5, then watch
+pedestrians wait/cross parallel to green at every crosswalk, press
+T while one is mid-crossing, Space pause (pedestrians and cloud
+freeze), +/- speed, R reset, resize wide/tall/small, Esc. Merge
+only after his approval; if rejected, check out
+`feature/11-controls`. Next layer after approval: 13 HUD statistics
++ Rush Hour.
 
 ## Handoff checklist
 

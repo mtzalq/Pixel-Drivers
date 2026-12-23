@@ -18,8 +18,8 @@
 
 - A calm, readable 2D top-down smart-city traffic simulation.
 - Cars follow fixed lanes, stop at red signals, resume on green, and keep spacing.
-- Pedestrians wait at crossings and cross when allowed.
-- A moving cloud shadow provides the slowest scene motion.
+- Pedestrians wait at crossings and cross when allowed. — Implemented in Layer 12 (`feature/12-pedestrians-cloud`): one pedestrian per generated crosswalk, parallel-green crossing starting only with the full crossing plus a 1 s margin inside the unchanged 6 s green, at most two crossing per intersection, speeds 48/56/64 px/s.
+- A moving cloud shadow provides the slowest scene motion. — Implemented in Layer 12: three translucent midpoint-ellipse blobs (alpha 0.10-0.14) with light shear drifting at 12 px/s and wrapping at the visible edge, above the city/cars and below the HUD.
 - A hand-drawn HUD shows simple traffic statistics.
 - Rush Hour changes vehicle demand and signal timing together.
 

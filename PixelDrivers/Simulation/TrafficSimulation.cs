@@ -14,7 +14,10 @@ namespace PixelDrivers.Simulation;
 /// and despawn just outside the current visible world rect (never
 /// popping in at the frame edge at wide/tall/small window sizes); the
 /// extension is prepopulated at startup and whenever a resize reveals
-/// new city. Turning, pedestrians, and the HUD are later steps.
+/// new city. Layer 12 adds pedestrians on every generated crosswalk
+/// and the drifting cloud shadow, updated with the same scaled
+/// deltaTime so Pause/+/- affect them exactly like traffic. Turning
+/// and HUD statistics are later steps.
 /// </summary>
 public sealed class TrafficSimulation
 {
@@ -52,6 +55,8 @@ public sealed class TrafficSimulation
     private const float YellowCrossingTimeMargin = 0.12f; // seconds
 
     private readonly TrafficNetwork _network;
+    private readonly PedestrianSystem _pedestrians;
+    private readonly CloudShadow _cloudShadow = new();
     private readonly List<Car> _cars = new();
     private int _nextRouteIndex;
     private int _nextColourIndex;
@@ -65,6 +70,7 @@ public sealed class TrafficSimulation
     public TrafficSimulation(City city, VisibleWorldRect? visibleRect = null)
     {
         _network = new TrafficNetwork(city);
+        _pedestrians = new PedestrianSystem(city);
         _visibleRect = visibleRect ?? VisibleWorldRect.Core(City.Width, City.Height);
         _targetCarCount = Math.Clamp(_network.StraightRoutes.Count * 3, 14, 36);
         _spawnInterval = _network.StraightRoutes.Count > 4 ? 0.6f : 1.0f;
@@ -95,6 +101,10 @@ public sealed class TrafficSimulation
     }
 
     public IReadOnlyList<Car> Cars => _cars;
+    /// <summary>Layer 12: one pedestrian per generated crosswalk.</summary>
+    public PedestrianSystem Pedestrians => _pedestrians;
+    /// <summary>Layer 12: slowest scene motion, wraps at the visible edge.</summary>
+    public CloudShadow CloudShadow => _cloudShadow;
     public IReadOnlyList<Route> Routes => _network.StraightRoutes;
     public IReadOnlyList<Intersection> Intersections => _network.Intersections;
     public int TotalSpawned { get; private set; }
@@ -175,6 +185,8 @@ public sealed class TrafficSimulation
         TotalDespawned = 0;
         TotalYellowCommitments = 0;
         SimulationTime = 0f;
+        _pedestrians.Reset();
+        _cloudShadow.Reset();
         foreach (Intersection intersection in _network.Intersections)
             intersection.Signals.Reset();
         BuildInitialCars();
@@ -220,6 +232,13 @@ public sealed class TrafficSimulation
         SimulationTime += deltaTime;
         foreach (Intersection intersection in _network.Intersections)
             intersection.Signals.Update(deltaTime);
+
+        // Layer 12: pedestrians start against the new signal phase and
+        // the car positions at the start of the step; the cloud drifts
+        // and wraps against the current visible rect. Both use this
+        // same scaled deltaTime, so Pause freezes them with traffic.
+        _pedestrians.Update(deltaTime, _cars);
+        _cloudShadow.Update(deltaTime, _visibleRect);
 
         // Snapshot leaders and yellow-commitment before anything moves.
         var leaders = new Dictionary<Car, Car?>();
