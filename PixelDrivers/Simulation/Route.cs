@@ -78,6 +78,8 @@ public sealed class Route
     public string LaneId { get; }
     public Heading Heading { get; }
     public float Length { get; }
+    public Vector2 Start => _segments[0].From;
+    public Vector2 End => _segments[^1].To;
 
     /// <summary>
     /// Stop points along this route, one per intersection passed.

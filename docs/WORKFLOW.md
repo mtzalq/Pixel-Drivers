@@ -35,9 +35,9 @@ runnable application containing every accepted layer; layer branches remain
 available as snapshots after they merge.
 
 ```text
-baseline/original
-  -> feature/configurable-intersections
-       -> feature/single-intersection-traffic
+baseline/00-original
+  -> feature/01-configurable-intersections
+       -> feature/02-single-intersection-traffic
             -> feature/<next-dependent-layer>
 
 Accepted layers also merge into main:
@@ -46,14 +46,25 @@ baseline + configurable intersections + single-intersection traffic = main
 
 | Layer | Branch | Purpose | State |
 |---|---|---|---|
-| 0 | `baseline/original` | Original foundation | Preserved; never overwrite |
-| 1 | `feature/configurable-intersections` | Configurable roads and explicit intersections | Preserved snapshot; included in `main` |
-| 2 | `feature/single-intersection-traffic` | Centred lanes, braking, queues, safe spawn/despawn | Tested and accepted by Wenza; merged into `main` |
-| Next | `feature/<name>` | One new visible feature layer | Proposal until Wenza approves starting it |
+| 0 | `baseline/00-original` | Original foundation | Preserved; never overwrite |
+| 1 | `feature/01-configurable-intersections` | Configurable roads and explicit intersections | Preserved snapshot; included in `main` |
+| 2 | `feature/02-single-intersection-traffic` | Centred lanes, braking, queues, safe spawn/despawn | Tested and accepted by Wenza; merged into `main` |
+| 3 | `feature/03-signal-clarity-scaling` | Clear approach signals and multi-intersection scaling checks | Wenza retested and rejected the small head + stop-line strip; preserved, not merged; Wenza's local layout commit lives on this branch in his clone |
+| 4 | `feature/04-signal-wide-yellow` | Wide full-road gantry signals, yellow dilemma-zone behaviour, MUTCD road markings | Wenza found far-side gantries between adjacent intersections ambiguous; preserved, not merged |
+| 5 | `feature/05-signal-association` | Near-side wide gantries tied to each stop line with directional visor/chevron cues; aspect-preserving letterbox window resizing | Wenza found whole-road opposing faces in a segment still read back-to-back, and arrows missing on some approaches; preserved, not merged |
+| 6 | `feature/06-consistent-road-markings` | Lane-half signal faces aligned with lane arrow/stop line; generative per-approach arrows/markings with consistency counts in self-test | Implemented from layer 5; awaiting Wenza test, not merged |
+| 7 | `feature/07-intersection-visual-polish` | Responsive fill-window city extension, compact signal strips, compressed shared approach geometry, segmented curbs, centred-grid buildings | Implemented from layer 6; awaiting Wenza test, not merged |
+| 8 | `feature/08-graphics-foundation` | Five primitives, lecture raster algorithms, shear/reflection transforms | Implemented from layer 7; awaiting Wenza test, not merged |
+| 9 | `feature/09-vehicle-city-visuals` | Bigger detailed cars, asphalt detail, parapet roofs/entrances, grass/trees inspired by top-down 2D games | Implemented from layer 8; awaiting Wenza test, not merged |
+| 10 | `feature/10-vehicle-city-visuals-v2` | Six vehicle silhouettes in one collision envelope; building families, parking/courtyards, street furniture, clustered greenery | Implemented from layer 9; awaiting Wenza test, not merged |
+| 11 | `feature/11-controls` | Pause/speed/add-car/force-signal/reset/help keyboard+mouse controls with primitive-drawn overlay | Implemented from layer 10; awaiting Wenza test, not merged |
+| 12 | `feature/12-pedestrians-cloud` | Errand-running pedestrian population on a sidewalk graph (hard 18 px separation, crosswalk-only parallel-green crossing with start-margin rule) + 3-blob translucent cloud shadow | Implemented from layer 11; pushed as `dadb3fa` + errand enhancement `f6d21d1` with Wenza approval, not merged |
+| 13 | `feature/13-hud-rush-hour` | Measured statistics HUD + continuous-stroke text, Rush Hour (demand x1.5 + 9 s green), day/night fade with lit windows/lamp halos/headlights | Implemented from layer 12; pushed as `649c0e1` with Wenza approval, not merged |
+| 14 | `feature/14-layout-picker` | Layout choice menu before play (1-5 verified layouts, true miniature previews, Enter start, L reopen) + S statistics-panel toggle | Implemented from layer 13; local only awaiting Wenza test/approval, not merged |
 
 ### Layer rules
 
-- Name feature layers `feature/<short-name>`, documentation-only work
+- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/15-<short-name>`) so branch lists sort in layer order, documentation-only work
   `docs/<short-name>`, fixes `fix/<short-name>`, and compatibility trials
   `integration/<combination>`.
 - Start a dependent layer from the latest accepted layer it needs. For
@@ -74,7 +85,7 @@ baseline + configurable intersections + single-intersection traffic = main
 ### Combining selected layers
 
 To test a different composition, create an `integration/<combination>`
-branch from `baseline/original` or from the earliest layer in the intended
+branch from `baseline/00-original` or from the earliest layer in the intended
 stack, then merge the selected layer branches into it one at a time. Build,
 run the self-test, and visually test after each merge. Compatibility is not
 guaranteed: layers that edit the same files can conflict or change each
@@ -88,10 +99,10 @@ branch. Only merge a tested composition into `main` after Wenza approves it.
    current branch).
 3. Use the branch dropdown in the bottom/status bar or
    **Git > Manage Branches** to check out `main`, a layer branch such as
-   `feature/single-intersection-traffic`, or `baseline/original`.
+   `feature/02-single-intersection-traffic`, or `baseline/00-original`.
 4. Press **F5** to run that snapshot.
 5. To return to the complete application, check out `main`; to return to
-   the foundation, check out `baseline/original`.
+   the foundation, check out `baseline/00-original`.
 
 Checking out a branch changes the working files to that snapshot; it does
 not delete other branches. Do not extract a ZIP over the original clone.
