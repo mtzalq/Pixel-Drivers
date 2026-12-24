@@ -101,8 +101,11 @@ deterministic `Reset`, `IntersectionAt`/`RouteAt` mouse picking).
 `MainWindow.ScreenToWorld` inverts the fill-window projection for
 clicks and is self-tested at wide/tall/small aspects. `Scene/Hud.cs`
 draws the status chip, help panel and command toasts from primitives
-with a hand-defined 3x5 pixel glyph table, anchored to the visible
-rect and scaled by framebuffer height; no textures or font files.
+with continuous-stroke vector lettering (polylines on a 3x5 design
+grid, thick Bresenham strokes with midpoint-circle joints; Layer 13
+replaced the segmented pixel glyphs at Wenza's direction), anchored
+to the visible rect and scaled by framebuffer height; no textures or
+font files.
 
 ## Layer 12 pedestrians + cloud shadow
 
@@ -125,3 +128,25 @@ the HUD, wrapping against the visible world rect.
 cars and signals, so Layer 11 pause/speed/reset semantics apply
 unchanged. `MainWindow` draws pedestrians after cars, signals after
 pedestrians, then the cloud, then the HUD overlay.
+
+
+## Layer 13 HUD statistics, Rush Hour, day/night
+
+`TrafficSimulation` measures the statistics the top-right HUD panel
+shows: passed cars (= despawned), average stopped wait (per-car
+accumulation while speed < 5 px/s, averaged over cars that have
+left), current queue count, plus mode/crossings/time. Rush Hour
+(`ToggleRushHour`, P key) raises the demand target x1.5 under the
+44-car cap with a halved spawn interval and asks every
+`SignalClock` for a 9 s green, applied only at cycle boundaries so a
+running green is never truncated; yellow/all-red never change, and
+all-red extends (capped at 15 s) while a crosser is still active, so
+Rush spillback never gives a conflicting green over a pedestrian.
+Day/night state lives in `SimulationControls` (N key): a 0-1 mix
+fading over 4 scaled seconds (Pause freezes it, +/- scales it, R
+returns to day). `MainWindow` passes the mix to the fragment shader
+(`uNightMix`/`uNightExempt` per draw: city full tint, cars and
+pedestrians partial, signals/HUD/glow exempt) and builds a glow
+batch from generated city geometry (`City.LitWindows`,
+`City.LampPositions`) plus per-car headlight beams/taillight glow.
+Night is visual only; traffic timing and behaviour never read it.

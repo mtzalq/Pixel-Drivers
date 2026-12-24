@@ -96,6 +96,14 @@ public sealed class City
     /// <summary>GL Points: DDA-sampled dotted guidance in intersections.</summary>
     public ShapeBatch StaticPoints { get; } = new(PrimitiveType.Points);
     public List<BuildingInstance> BuildingInstances { get; } = new();
+
+    /// <summary>Layer 13: window rects that light up at night,
+    /// collected where the day windows are drawn (same generated
+    /// geometry, every layout and the resize extension included).</summary>
+    public List<(float X0, float Y0, float X1, float Y1)> LitWindows { get; } = new();
+
+    /// <summary>Layer 13: street lamp positions for night halos.</summary>
+    public List<Vector2> LampPositions { get; } = new();
     public int SidewalkJointCount { get; private set; }
 
     /// <summary>One generated marking set per approach; count is always 4 x intersections.</summary>
@@ -393,6 +401,7 @@ public sealed class City
                 float wx = x + inset + 8f + cx * 34f;
                 float wy = y + inset + 7f + cy * 30f;
                 Buildings.AddRect(wx, wy, wx + 12f, wy + 8f, Palette.Window);
+                LitWindows.Add((wx, wy, wx + 12f, wy + 8f));
             }
         }
         AddBuildingCharacter(x, y, w, h, inset, random);
@@ -442,8 +451,11 @@ public sealed class City
                 break;
             case 1: // Office: calm window bands.
                 for (float wy = y + inset + 10; wy < y + h - inset - 12; wy += 22)
+                {
                     Buildings.AddRect(x + inset + 8, wy, x + w - inset - 8,
                         wy + 7, Palette.Window);
+                    LitWindows.Add((x + inset + 8, wy, x + w - inset - 8, wy + 7));
+                }
                 break;
             case 2: // Warehouse: loading doors + roof vents.
                 for (float dx = x + 14; dx < x + w - 24; dx += 30)
@@ -596,6 +608,7 @@ public sealed class City
     private void AddLamp(float x, float y)
     {
         StreetFurnitureCount++;
+        LampPositions.Add(new Vector2(x, y));
         Static.DrawCircleMidpoint(new Vector2(x + 2, y + 3), 7, Palette.CastShadow);
         Static.DrawCircleMidpoint(new Vector2(x, y), 6.5f, Palette.LampPost);
         Static.DrawCircleMidpoint(new Vector2(x, y), 4, Palette.LampGlow);

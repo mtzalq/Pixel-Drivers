@@ -66,6 +66,8 @@ public sealed class Car
     public float Distance { get; set; }
     public float CruiseSpeed { get; }
     public float Speed { get; set; }
+    /// <summary>Layer 13: stopped wait accumulated so far (sim s).</summary>
+    public float WaitSeconds { get; set; }
     public Color4 Colour { get; }
     public VehicleType Type { get; }
     public Vector2 Position => Route.PointAt(Distance);

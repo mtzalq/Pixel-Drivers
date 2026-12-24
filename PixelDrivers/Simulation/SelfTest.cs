@@ -80,7 +80,7 @@ public static class SelfTest
             PedestrianArrivals > 0;
     }
 
-    public static int Run()
+    public static int Run(string? only = null)
     {
         var layouts = new[]
         {
@@ -110,6 +110,21 @@ public static class SelfTest
                     new[] { (180f, 320f), (430f, 570f), (680f, 820f) }),
                 300)
         };
+
+        if (only == "hud-rush")
+        {
+            bool ok = CheckHudRush(layouts, out string onlyDetail);
+            Console.WriteLine(
+                $"SELF-TEST hud-rush {(ok ? "PASS" : "FAIL")} {onlyDetail}");
+            return ok ? 0 : 1;
+        }
+        if (only == "day-night")
+        {
+            bool ok = CheckDayNight(layouts, out string onlyDetail);
+            Console.WriteLine(
+                $"SELF-TEST day-night {(ok ? "PASS" : "FAIL")} {onlyDetail}");
+            return ok ? 0 : 1;
+        }
 
         // Direct dilemma-zone cases: a fast car close to the line
         // proceeds; a far car, a slow car, and a car that cannot cross
@@ -167,8 +182,17 @@ public static class SelfTest
             $"SELF-TEST pedestrians-cloud {(pedestriansPassed ? "PASS" : "FAIL")} " +
             pedestriansDetail);
 
+        bool hudRushPassed = CheckHudRush(layouts, out string hudRushDetail);
+        Console.WriteLine(
+            $"SELF-TEST hud-rush {(hudRushPassed ? "PASS" : "FAIL")} {hudRushDetail}");
+
+        bool dayNightPassed = CheckDayNight(layouts, out string dayNightDetail);
+        Console.WriteLine(
+            $"SELF-TEST day-night {(dayNightPassed ? "PASS" : "FAIL")} {dayNightDetail}");
+
         bool allPassed = dilemmaPassed && viewportPassed && spawnPassed &&
-                         graphicsPassed && controlsPassed && pedestriansPassed;
+                         graphicsPassed && controlsPassed && pedestriansPassed &&
+                         hudRushPassed && dayNightPassed;
         foreach (Layout layout in layouts)
         {
             bool consistent = CheckConsistency(layout, out string consistencyDetail);
@@ -269,7 +293,7 @@ public static class SelfTest
             !Pedestrian.CanStartCrossing(164f / 48f + 0.99f, 48f, 164f) &&
             !Pedestrian.CanStartCrossing(4f, 48f, 164f) &&
             Pedestrian.CanStartCrossing(164f / 64f + 1f, 64f, 164f) &&
-            SignalClock.GreenTime == 6f;
+            SignalClock.NormalGreenTime == 6f;
 
         // T during a crossing, worst case slowest pedestrian just
         // started, in every layout: yellow+all-red (5 s) must still
@@ -684,6 +708,307 @@ public static class SelfTest
     /// primitive types present in generated scene batches, and
     /// transformation matrices (shear/reflection/composition order).
     /// </summary>
+
+    /// <summary>
+    /// Layer 13 evidence: statistics are measured (passed = despawned,
+    /// average stopped wait finite and positive, queue within fleet,
+    /// reset zeroes everything and leaves Rush Hour), Rush Hour raises
+    /// measured demand and lengthens green 6 s to 9 s at cycle
+    /// boundaries without truncating a running green, pedestrian and
+    /// traffic safety hold in Rush and across toggles plus T in every
+    /// layout, and the continuous-text HUD panels stay inside the
+    /// visible rect without overlapping at wide/tall/small sizes.
+    /// </summary>
+    private static bool CheckHudRush(Layout[] layouts, out string detail)
+    {
+        // Signal clock: normal green is 6 s, Rush green is 9 s after
+        // the cycle boundary, switching off returns to 6 s, and a
+        // running green is never truncated by a toggle.
+        float MeasureEastWestGreen(SignalClock clock)
+        {
+            float green = 0f;
+            while (clock.EastWestGreen && green < 20f)
+            {
+                clock.Update(0.01f);
+                green += 0.01f;
+            }
+            return green;
+        }
+        var clock = new SignalClock();
+        bool clockOk = Math.Abs(MeasureEastWestGreen(clock) - 6f) < 0.05f;
+        clock.RequestGreenDuration(SignalClock.RushGreenTime);
+        // Finish this cycle (yellow/all-red/NS/yellow/all-red), then
+        // the next east-west green must be the full Rush 9 s.
+        for (int i = 0; i < 3000 && clock.Phase > 0.05f; i++)
+            clock.Update(0.01f);
+        clockOk &= clock.GreenDuration == SignalClock.RushGreenTime &&
+                   Math.Abs(MeasureEastWestGreen(clock) - 9f) < 0.05f;
+        // Toggle off mid-green of the next cycle must not truncate it.
+        for (int i = 0; i < 3000 && clock.Phase > 0.05f; i++)
+            clock.Update(0.01f);
+        clock.Update(8f); // 8 s into the 9 s green
+        clock.RequestGreenDuration(SignalClock.NormalGreenTime);
+        clockOk &= clock.EastWestGreen;
+        clock.Update(0.5f);
+        clockOk &= clock.EastWestGreen; // still running to 9 s
+        for (int i = 0; i < 4000 && clock.Phase > 0.05f; i++)
+            clock.Update(0.01f);
+        clockOk &= clock.GreenDuration == SignalClock.NormalGreenTime &&
+                   Math.Abs(MeasureEastWestGreen(clock) - 6f) < 0.05f;
+
+        // Measured demand + statistics, same city both modes.
+        (int Spawned, int Passed, float AvgWait, float AvgCars, int MaxQueue)
+            RunMode(bool rush)
+        {
+            var sim = new TrafficSimulation(new City());
+            if (rush) sim.ToggleRushHour();
+            float carSum = 0f;
+            int maxQueue = 0;
+            for (int frame = 0; frame < 30 * 180; frame++)
+            {
+                sim.Update(1f / 30f);
+                carSum += sim.Cars.Count;
+                maxQueue = Math.Max(maxQueue, sim.QueueCount);
+            }
+            return (sim.TotalSpawned, sim.PassedCars,
+                sim.AverageWaitSeconds, carSum / (30 * 180), maxQueue);
+        }
+        var normal = RunMode(false);
+        var rushMode = RunMode(true);
+        bool demandOk =
+            rushMode.Spawned > normal.Spawned &&
+            rushMode.AvgCars > normal.AvgCars + 2f;
+        bool statsOk =
+            normal.Passed > 0 && rushMode.Passed > 0 &&
+            float.IsFinite(normal.AvgWait) && normal.AvgWait > 0f &&
+            float.IsFinite(rushMode.AvgWait) && rushMode.AvgWait > 0f &&
+            normal.MaxQueue > 0 && rushMode.MaxQueue > 0;
+
+        // Reset zeroes stats and leaves Rush Hour deterministically.
+        var resetSim = new TrafficSimulation(new City());
+        resetSim.ToggleRushHour();
+        for (int frame = 0; frame < 30 * 60; frame++)
+            resetSim.Update(1f / 30f);
+        resetSim.Reset();
+        bool resetOk = !resetSim.RushHour && resetSim.PassedCars == 0 &&
+                       resetSim.AverageWaitSeconds == 0f &&
+                       resetSim.SimulationTime == 0f &&
+                       resetSim.Intersections.All(i =>
+                           i.Signals.GreenDuration ==
+                           SignalClock.NormalGreenTime);
+
+        // Rush soak in every layout, toggling mid-run and forcing
+        // signals: no pedestrian in the road against a conflicting
+        // green, separation held, no car conflicts, cap respected,
+        // and every clock reaches the 9 s green while Rush is on.
+        bool soakOk = true;
+        var soakParts = new List<string>();
+        foreach (Layout layout in layouts)
+        {
+            foreach (Intersection intersection in layout.City.Intersections)
+                intersection.Signals.Reset();
+            var sim = new TrafficSimulation(layout.City);
+            sim.ToggleRushHour();
+            int violations = 0;
+            int pedViolations = 0, carViolations = 0, capViolations = 0;
+            string firstViolation = "";
+            float minSeparation = float.MaxValue;
+            bool green9 = false;
+            for (int frame = 0; frame < 30 * 150; frame++)
+            {
+                if (frame == 30 * 50 || frame == 30 * 90)
+                    sim.ToggleRushHour();
+                if (frame % (30 * 23) == 30 * 11)
+                    sim.ForceSignal();
+                sim.Update(1f / 30f);
+                foreach (Pedestrian ped in sim.Pedestrians.Pedestrians)
+                    if (ped.IsInRoad && ped.ConflictingGreen)
+                    {
+                        violations++; pedViolations++;
+                        if (firstViolation.Length == 0)
+                        {
+                            Intersection at = sim.Intersections.Single(
+                                i => i.Id == ped.IntersectionId);
+                            firstViolation =
+                                $"t={frame / 30f:0.0}s rush={sim.RushHour} " +
+                                $"pos=({ped.Position.X:0},{ped.Position.Y:0}) " +
+                                $"speed={ped.Speed:0} phase={at.Signals.Phase:0.0} " +
+                                $"green={at.Signals.GreenDuration:0} " +
+                                $"carsNear={sim.Cars.Count(c => Vector2.Distance(c.Position, ped.Position) < 120f)}";
+                        }
+                    }
+                if (frame == 30 * 40)
+                    green9 = sim.Intersections.All(i =>
+                        i.Signals.GreenDuration ==
+                        SignalClock.RushGreenTime);
+                if (frame % 15 == 0)
+                {
+                    var people = sim.Pedestrians.Pedestrians;
+                    for (int i = 0; i < people.Count; i++)
+                    for (int j = i + 1; j < people.Count; j++)
+                        minSeparation = Math.Min(minSeparation,
+                            Vector2.Distance(
+                                people[i].Position, people[j].Position));
+                    if (CountGeometricConflicts(sim.Cars) > 0)
+                    { violations++; carViolations++; }
+                }
+                if (sim.Cars.Count > sim.MaximumCarCount)
+                { violations++; capViolations++; }
+            }
+            bool layoutOk = violations == 0 && green9 &&
+                minSeparation >= Pedestrian.MinSeparation - 0.05f &&
+                sim.Pedestrians.CompletedCrossings > 0;
+            soakOk &= layoutOk;
+            soakParts.Add(
+                $"{layout.Name}:{(layoutOk ? "ok" : "FAIL")}" +
+                $"(viol={violations}[ped{pedViolations}/car{carViolations}" +
+                $"/cap{capViolations}],minSep={minSeparation:0.0}" +
+                (firstViolation.Length > 0 ? $",first[{firstViolation}]" : "") +
+                ")");
+        }
+
+        // HUD geometry: continuous-text panels inside the visible
+        // rect, statistics anchored top-right, no panel overlaps, at
+        // normal/wide/tall/small sizes with help on and off.
+        bool hudOk = true;
+        foreach ((int fbW, int fbH) in new[]
+                 { (1600, 1000), (1920, 800), (900, 1300), (640, 400) })
+        foreach (bool showHelp in new[] { true, false })
+        {
+            VisibleWorldRect visible =
+                VisibleWorldRect.Calculate(fbW, fbH, City.Width, City.Height);
+            var hud = new Hud();
+            hud.Build(visible, fbH, false, "1X",
+                new HudStats(true, true, 123, 12.3f, 21, 7, 45, 754f),
+                showHelp, "RUSH HOUR ON");
+            hudOk &= hud.Batch.VertexCount > 0;
+            foreach (var rect in hud.PanelRects)
+            {
+                hudOk &= rect.X >= visible.X0 - 0.5f &&
+                         rect.Y >= visible.Y0 - 0.5f &&
+                         rect.X + rect.Width <= visible.X1 + 0.5f &&
+                         rect.Y + rect.Height <= visible.Y1 + 0.5f;
+            }
+            // Statistics panel is the one touching the right margin;
+            // it must not overlap the left-hand panels.
+            var statsRect = hud.PanelRects
+                .OrderByDescending(r => r.X + r.Width).First();
+            foreach (var rect in hud.PanelRects)
+            {
+                if (rect.Equals(statsRect)) continue;
+                bool overlaps =
+                    rect.X < statsRect.X + statsRect.Width &&
+                    statsRect.X < rect.X + rect.Width &&
+                    rect.Y < statsRect.Y + statsRect.Height &&
+                    statsRect.Y < rect.Y + rect.Height;
+                hudOk &= !overlaps;
+            }
+        }
+
+        detail =
+            $"clockGreen6to9to6={clockOk} " +
+            $"demandNormal(spawned={normal.Spawned},avgCars={normal.AvgCars:0.0}) " +
+            $"demandRush(spawned={rushMode.Spawned},avgCars={rushMode.AvgCars:0.0}) " +
+            $"passedNormal={normal.Passed} avgWaitNormal={normal.AvgWait:0.0}s " +
+            $"passedRush={rushMode.Passed} avgWaitRush={rushMode.AvgWait:0.0}s " +
+            $"stats={statsOk} reset={resetOk} " +
+            $"rushSoak={string.Join(",", soakParts)} hudGeometry={hudOk}";
+        return clockOk && demandOk && statsOk && resetOk && soakOk && hudOk;
+    }
+
+
+    /// <summary>
+    /// Layer 13 day/night evidence: N toggles the target, the fade
+    /// completes over 4 scaled seconds (not an instant flip), Pause
+    /// freezes it mid-fade, speed scales it, R returns to day, night
+    /// palette anchors differ from day, generated lit windows/lamps
+    /// exist in every layout, and a Rush Hour night soak in every
+    /// layout keeps pedestrian/traffic safety (night is visual only).
+    /// </summary>
+    private static bool CheckDayNight(Layout[] layouts, out string detail)
+    {
+        var controls = new SimulationControls();
+        bool toggleOk = !controls.Night && controls.NightMix == 0f &&
+                        controls.ToggleNight() && controls.Night &&
+                        controls.NightMix == 0f; // no instant flip
+        controls.UpdateNight(2f);
+        toggleOk &= Math.Abs(controls.NightMix - 0.5f) < 0.001f;
+        // Pause freezes the fade; 2x completes it in half the frames.
+        controls.TogglePause();
+        controls.UpdateNight(controls.ScaleDelta(10f));
+        toggleOk &= Math.Abs(controls.NightMix - 0.5f) < 0.001f;
+        controls.TogglePause();
+        controls.Faster(); controls.Faster(); // 2x
+        for (int frame = 0; frame < 60; frame++)
+            controls.UpdateNight(controls.ScaleDelta(1f / 60f));
+        toggleOk &= controls.NightMix > 0.999f;
+        toggleOk &= !controls.ToggleNight();
+        controls.UpdateNight(10f);
+        toggleOk &= controls.NightMix == 0f;
+        controls.ToggleNight();
+        controls.UpdateNight(10f);
+        controls.Reset();
+        toggleOk &= !controls.Night && controls.NightMix == 0f &&
+                    controls.Speed == 1f && !controls.Paused;
+
+        bool paletteOk =
+            Palette.NightGround != Palette.Ground &&
+            Palette.NightRoad != Palette.Road &&
+            Palette.NightGround.R < Palette.Ground.R &&
+            Math.Abs(Palette.Lerp(Palette.Ground, Palette.NightGround, 0f).R -
+                     Palette.Ground.R) < 0.001f &&
+            Math.Abs(Palette.Lerp(Palette.Ground, Palette.NightGround, 1f).R -
+                     Palette.NightGround.R) < 0.001f;
+
+        bool soakOk = true;
+        var parts = new List<string>();
+        foreach (Layout layout in layouts)
+        {
+            foreach (Intersection intersection in layout.City.Intersections)
+                intersection.Signals.Reset();
+            var sim = new TrafficSimulation(layout.City);
+            sim.ToggleRushHour();
+            var nightControls = new SimulationControls();
+            nightControls.ToggleNight();
+            nightControls.UpdateNight(10f); // fully night
+            int violations = 0;
+            string firstViolation = "";
+            for (int frame = 0; frame < 30 * 90; frame++)
+            {
+                sim.Update(1f / 30f);
+                foreach (Pedestrian ped in sim.Pedestrians.Pedestrians)
+                    if (ped.IsInRoad && ped.ConflictingGreen)
+                    {
+                        violations++;
+                        if (firstViolation.Length == 0)
+                            firstViolation =
+                                $"t={frame / 30f:0.0}s pos=({ped.Position.X:0}," +
+                                $"{ped.Position.Y:0}) speed={ped.Speed:0} " +
+                                $"carsNear={sim.Cars.Count(c => Vector2.Distance(c.Position, ped.Position) < 120f)}";
+                    }
+                if (frame % 30 == 0 &&
+                    CountGeometricConflicts(sim.Cars) > 0)
+                    violations++;
+            }
+            bool layoutOk = violations == 0 &&
+                nightControls.NightMix == 1f &&
+                layout.City.LitWindows.Count > 0 &&
+                layout.City.LampPositions.Count > 0;
+            soakOk &= layoutOk;
+            parts.Add(
+                $"{layout.Name}:{(layoutOk ? "ok" : "FAIL")}" +
+                $"(viol={violations},win={layout.City.LitWindows.Count}," +
+                $"lamps={layout.City.LampPositions.Count}" +
+                (firstViolation.Length > 0 ? $",first[{firstViolation}]" : "") +
+                ")");
+        }
+
+        detail =
+            $"toggleFade4sPauseFreezeSpeedScaleResetDay={toggleOk} " +
+            $"paletteDiffers={paletteOk} nightRushSoak={string.Join(",", parts)}";
+        return toggleOk && paletteOk && soakOk;
+    }
+
     private static bool CheckGraphicsFoundation(City city, out string detail)
     {
         bool Near(Vector2 a, Vector2 b) => Vector2.Distance(a, b) < 0.01f;

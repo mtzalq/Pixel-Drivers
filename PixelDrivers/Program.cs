@@ -13,9 +13,14 @@ public static class Program
 
     public static void Main(string[] args)
     {
-        if (args.Contains("--self-test"))
+        string? selfTest = args.FirstOrDefault(
+            arg => arg == "--self-test" || arg.StartsWith("--self-test="));
+        if (selfTest is not null)
         {
-            Environment.Exit(Simulation.SelfTest.Run());
+            string? only = selfTest.Contains('=')
+                ? selfTest.Split('=', 2)[1]
+                : null;
+            Environment.Exit(Simulation.SelfTest.Run(only));
         }
 
         var gws = GameWindowSettings.Default;

@@ -35,7 +35,8 @@ public sealed class Renderer : IDisposable
 
     public Shader Shader => _shader;
 
-    public void Draw(ShapeBatch batch, Matrix4 model, Matrix4 view, Matrix4 projection, float pointSizePx = 1f)
+    public void Draw(ShapeBatch batch, Matrix4 model, Matrix4 view, Matrix4 projection,
+        float pointSizePx = 1f, float nightMix = 0f, float nightExempt = 0f)
     {
         int vertexCount = batch.VertexCount;
         if (vertexCount == 0)
@@ -51,6 +52,10 @@ public sealed class Renderer : IDisposable
         // primitives and gl_PointSize is never left at its 0 default.
         _shader.SetFloat("uPointSize", Math.Clamp(pointSizePx, 1f, 32f));
         _shader.SetFloat("uRoundPoints", batch.Primitive == PrimitiveType.Points ? 1f : 0f);
+        // Set on every draw so a night-exempt batch can never leak
+        // its exemption into the next batch (same rule as points).
+        _shader.SetFloat("uNightMix", nightMix);
+        _shader.SetFloat("uNightExempt", nightExempt);
         GL.LineWidth(1f); // core profile only guarantees one device pixel
         _shader.SetMatrix4("uModel", model);
         _shader.SetMatrix4("uView", view);

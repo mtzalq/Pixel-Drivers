@@ -16,15 +16,25 @@ namespace PixelDrivers.Simulation;
 /// extension is prepopulated at startup and whenever a resize reveals
 /// new city. Layer 12 adds pedestrians on every generated crosswalk
 /// and the drifting cloud shadow, updated with the same scaled
-/// deltaTime so Pause/+/- affect them exactly like traffic. Turning
-/// and HUD statistics are later steps.
+/// deltaTime so Pause/+/- affect them exactly like traffic. Layer 13
+/// adds measured statistics (passed cars, average stopped wait, queue)
+/// and Rush Hour: higher demand plus a 9 s green (never shorter, so
+/// pedestrian safety holds), toggled with P. Turning is a later step.
 /// </summary>
 public sealed class TrafficSimulation
 {
     // Traffic demand scales with the number of entry routes, capped so a
     // dense layout remains a readable simulation rather than a gridlock demo.
-    private readonly int _targetCarCount;
-    private readonly float _spawnInterval;
+    private readonly int _normalTargetCarCount;
+    private readonly float _normalSpawnInterval;
+    // Layer 13 Rush Hour demand: half again the normal target (still
+    // under the hard fleet cap) and half the spawn interval. Entry is
+    // still the same safe off-screen check, so denser never overlaps.
+    private int TargetCarCount => RushHour
+        ? Math.Min(MaximumCars, (int)Math.Ceiling(_normalTargetCarCount * 1.5f))
+        : _normalTargetCarCount;
+    private float SpawnInterval =>
+        RushHour ? _normalSpawnInterval * 0.5f : _normalSpawnInterval;
     private const float Acceleration = 55f;          // px/s^2
     private const float MaximumBraking = 140f;       // px/s^2
     private const float ComfortableBraking = 90f;    // px/s^2, braking-curve shape
@@ -64,6 +74,10 @@ public sealed class TrafficSimulation
     private int _nextSpeedIndex;
     private float _spawnTimer;
     private readonly Dictionary<Car, float> _yellowCommitments = new();
+    // Layer 13 pedestrian clearance: seconds each clock has been held
+    // at the end of all-red for a crosser still in the road.
+    private readonly Dictionary<Intersection, float> _clearanceHold = new();
+    private const float MaxClearanceHoldSeconds = 15f;
 
     private VisibleWorldRect _visibleRect;
 
@@ -72,8 +86,8 @@ public sealed class TrafficSimulation
         _network = new TrafficNetwork(city);
         _pedestrians = new PedestrianSystem(city);
         _visibleRect = visibleRect ?? VisibleWorldRect.Core(City.Width, City.Height);
-        _targetCarCount = Math.Clamp(_network.StraightRoutes.Count * 3, 14, 36);
-        _spawnInterval = _network.StraightRoutes.Count > 4 ? 0.6f : 1.0f;
+        _normalTargetCarCount = Math.Clamp(_network.StraightRoutes.Count * 3, 14, 36);
+        _normalSpawnInterval = _network.StraightRoutes.Count > 4 ? 0.6f : 1.0f;
         BuildInitialCars();
         // Populate the extension the initial window already reveals, so
         // a wide/tall first frame is not empty outside the core.
@@ -109,6 +123,34 @@ public sealed class TrafficSimulation
     public IReadOnlyList<Intersection> Intersections => _network.Intersections;
     public int TotalSpawned { get; private set; }
     public int TotalDespawned { get; private set; }
+
+    /// <summary>Layer 13: Rush Hour demand + 9 s green while true.</summary>
+    public bool RushHour { get; private set; }
+
+    /// <summary>
+    /// Layer 13 statistic: cars that have completed their route and
+    /// left the city (the same count as TotalDespawned).
+    /// </summary>
+    public int PassedCars => TotalDespawned;
+
+    private float _passedWaitSeconds;
+
+    /// <summary>
+    /// Layer 13 statistic: mean stopped wait of the cars that have
+    /// left, in simulation seconds. A car's wait accumulates only
+    /// while its speed is under 5 px/s (queued/stopped, not merely
+    /// slowing); 0 until the first car leaves. Pause freezes it with
+    /// the simulation and +/- scales it, because it is measured in
+    /// scaled simulation time.
+    /// </summary>
+    public float AverageWaitSeconds =>
+        PassedCars > 0 ? _passedWaitSeconds / PassedCars : 0f;
+
+    /// <summary>Cars currently stopped/queued (speed under 5 px/s).</summary>
+    public int QueueCount => _cars.Count(car => car.Speed < 5f);
+
+    /// <summary>Current demand target, for HUD/tests.</summary>
+    public int DemandTarget => TargetCarCount;
     public int TotalYellowCommitments { get; private set; }
     /// <summary>Scaled simulation seconds since construction/reset.</summary>
     public float SimulationTime { get; private set; }
@@ -168,6 +210,27 @@ public sealed class TrafficSimulation
     }
 
     /// <summary>
+    /// Layer 13 Rush Hour toggle (P key). Demand changes at once;
+    /// each signal clock lengthens its green to 9 s at its next cycle
+    /// boundary (6 s again when switched off), so a green already
+    /// running — and any pedestrian crossing against it — is never
+    /// truncated. Yellow and all-red never change.
+    /// </summary>
+    /// <returns>The new Rush Hour state.</returns>
+    public bool ToggleRushHour()
+    {
+        RushHour = !RushHour;
+        float green = RushHour
+            ? SignalClock.RushGreenTime
+            : SignalClock.NormalGreenTime;
+        foreach (Intersection intersection in _network.Intersections)
+            intersection.Signals.RequestGreenDuration(green);
+        // Denser demand should not wait out a normal-mode timer.
+        _spawnTimer = Math.Min(_spawnTimer, SpawnInterval);
+        return RushHour;
+    }
+
+    /// <summary>
     /// Deterministic reset: same initial cars, signal phases, counters
     /// and extension prepopulation as a fresh simulation with the
     /// current visible rect.
@@ -176,6 +239,7 @@ public sealed class TrafficSimulation
     {
         _cars.Clear();
         _yellowCommitments.Clear();
+        _clearanceHold.Clear();
         _nextRouteIndex = 0;
         _nextColourIndex = 0;
         _nextVehicleIndex = 0;
@@ -185,6 +249,8 @@ public sealed class TrafficSimulation
         TotalDespawned = 0;
         TotalYellowCommitments = 0;
         SimulationTime = 0f;
+        RushHour = false;
+        _passedWaitSeconds = 0f;
         _pedestrians.Reset();
         _cloudShadow.Reset();
         foreach (Intersection intersection in _network.Intersections)
@@ -231,7 +297,38 @@ public sealed class TrafficSimulation
     {
         SimulationTime += deltaTime;
         foreach (Intersection intersection in _network.Intersections)
-            intersection.Signals.Update(deltaTime);
+        {
+            // Pedestrian clearance interval (Layer 13, matters in
+            // Rush Hour spillback): if a crosser is still in the road
+            // when all-red would end, hold the clock at the boundary
+            // instead of giving the conflicting axis green over them.
+            // The hold is capped so a crosser blocked by the very
+            // queue waiting for that green cannot deadlock the city:
+            // after the cap the green releases, the queue moves, and
+            // the crosser detours/clears behind it.
+            SignalClock clock = intersection.Signals;
+            bool atBoundary =
+                clock.Phase >= clock.AxisDuration - 0.05f &&
+                clock.Phase < clock.AxisDuration ||
+                clock.Phase >= clock.CycleDuration - 0.05f;
+            // Any active crosser, not only one already over the
+            // carriageway: a crosser delayed on the setback by the
+            // corner crowd must not step into the road just as the
+            // conflicting green starts.
+            bool crosserInRoad = _pedestrians.Pedestrians.Any(ped =>
+                ped.IsCrossing &&
+                ped.ActiveCrossing?.Intersection == intersection);
+            float held = _clearanceHold.GetValueOrDefault(intersection);
+            if (atBoundary && crosserInRoad &&
+                held < MaxClearanceHoldSeconds)
+            {
+                _clearanceHold[intersection] = held + deltaTime;
+                continue;
+            }
+            if (!crosserInRoad)
+                _clearanceHold[intersection] = 0f;
+            clock.Update(deltaTime);
+        }
 
         // Layer 12: pedestrians start against the new signal phase and
         // the car positions at the start of the step; the cloud drifts
@@ -306,18 +403,29 @@ public sealed class TrafficSimulation
             }
         }
 
-        int before = _cars.Count;
-        _cars.RemoveAll(car =>
-            car.Distance >= Math.Min(car.Route.Length, ExitDistance(car.Route)));
-        TotalDespawned += before - _cars.Count;
+        // Layer 13 wait statistic: stopped time only (see
+        // AverageWaitSeconds), accumulated in scaled sim seconds.
+        foreach (Car car in _cars)
+            if (car.Speed < 5f)
+                car.WaitSeconds += deltaTime;
+
+        var leaving = _cars.Where(car =>
+            car.Distance >= Math.Min(car.Route.Length, ExitDistance(car.Route)))
+            .ToList();
+        foreach (Car car in leaving)
+        {
+            _cars.Remove(car);
+            _passedWaitSeconds += car.WaitSeconds;
+        }
+        TotalDespawned += leaving.Count;
         foreach (Car gone in _yellowCommitments.Keys.Where(car => !_cars.Contains(car)).ToList())
             _yellowCommitments.Remove(gone);
 
         _spawnTimer -= deltaTime;
-        if (_cars.Count < _targetCarCount && _spawnTimer <= 0f)
+        if (_cars.Count < TargetCarCount && _spawnTimer <= 0f)
         {
             TrySpawnCar();
-            _spawnTimer = _spawnInterval;
+            _spawnTimer = SpawnInterval;
         }
     }
 
@@ -437,9 +545,10 @@ public sealed class TrafficSimulation
 
         float remaining = stop.Value.Distance - car.Distance;
         float phase = stop.Value.Intersection.Signals.Phase;
+        SignalClock clock = stop.Value.Intersection.Signals;
         float yellowRemaining = car.Route.IsEastWest
-            ? SignalClock.GreenTime + SignalClock.YellowTime - phase
-            : SignalClock.AxisTime + SignalClock.GreenTime + SignalClock.YellowTime - phase;
+            ? clock.GreenDuration + SignalClock.YellowTime - phase
+            : clock.AxisDuration + clock.GreenDuration + SignalClock.YellowTime - phase;
         if (!IsInYellowDilemmaZone(car.Speed, remaining, yellowRemaining))
             return false;
         float timeToStopLine = remaining / Math.Max(car.Speed, 1f);

@@ -126,6 +126,31 @@ public static class Palette
     public static readonly Color4 HudAccent = Rgb(250, 196, 82);
     public static readonly Color4 HudMuted = Rgb(178, 184, 194);
 
+    // Layer 13 day/night: night palette anchors. The fragment shader
+    // lerps every scene colour toward a dark blue-grey version of
+    // itself by the transition mix; these anchors name the result for
+    // the clear colour and the self-test, and the glow colours are
+    // drawn above the tint at night (lit windows, lamp halos,
+    // headlight beams, taillight glow).
+    public static readonly Color4 NightGround = Rgb(38, 46, 66);
+    public static readonly Color4 NightRoad = Rgb(24, 30, 44);
+    public static readonly Color4 NightBuilding = Rgb(52, 58, 78);
+    public static Color4 LitWindow(float alpha) =>
+        new(1f, 0.82f, 0.45f, alpha);
+    public static Color4 LampHalo(float alpha) =>
+        new(1f, 0.85f, 0.52f, alpha);
+    public static Color4 HeadlightBeam(float alpha) =>
+        new(1f, 0.93f, 0.70f, alpha);
+    public static Color4 TailGlow(float alpha) =>
+        new(1f, 0.25f, 0.20f, alpha);
+
+    /// <summary>Linear colour interpolation for the day/night fade.</summary>
+    public static Color4 Lerp(Color4 a, Color4 b, float t) => new(
+        a.R + (b.R - a.R) * t,
+        a.G + (b.G - a.G) * t,
+        a.B + (b.B - a.B) * t,
+        a.A + (b.A - a.A) * t);
+
     private static Color4 Rgb(int r, int g, int b)
         => new Color4(r / 255f, g / 255f, b / 255f, 1f);
 }

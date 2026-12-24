@@ -77,7 +77,7 @@ public sealed class CloudShadow
     /// ellipse is sampled at 64 px per unit so the scaled rim stays
     /// smooth at cloud size.
     /// </summary>
-    public List<ShapeBatch> BuildBlobMeshes()
+    public List<ShapeBatch> BuildBlobMeshes(float alphaScale = 1f)
     {
         var meshes = new List<ShapeBatch>();
         foreach (Blob blob in BlobShapes)
@@ -85,7 +85,7 @@ public sealed class CloudShadow
             var mesh = new ShapeBatch(PrimitiveType.TriangleFan);
             mesh.DrawEllipseMidpointFan(
                 Vector2.Zero, 1f, 1f,
-                Palette.CloudShadow(blob.Alpha),
+                Palette.CloudShadow(blob.Alpha * alphaScale),
                 pixelsPerUnit: 64f);
             meshes.Add(mesh);
         }

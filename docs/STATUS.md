@@ -43,6 +43,73 @@ Last updated: 2026-12-23
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
 
+## Layer 13 HUD statistics + Rush Hour + day/night awaiting Wenza test
+
+- `feature/13-hud-rush-hour` from layer 12 (`5132ba4`), local only,
+  not pushed, not merged; `main` unchanged.
+- Continuous text: HUD lettering is now continuous-stroke vector
+  glyphs (polylines on a 3x5 design grid, thick Bresenham strokes
+  with midpoint-circle joints) everywhere text appears — status
+  chip, CONTROLS help, H HELP hint, toasts, statistics panel, Rush
+  Hour indicator. Wenza rejected the segmented 3x5 pixel stamps;
+  letters now read as one piece. No font files/textures.
+- Statistics panel top-right (anchored to the visible rect, scaled
+  by framebuffer height, compact below 600 px height): MODE
+  NORMAL/RUSH HOUR, PASSED (cars that completed their route and
+  left), AVG WAIT (mean stopped time under 5 px/s of cars that have
+  left, in simulation seconds, 0 until the first car leaves), CARS
+  + QUEUE (stopped now, same threshold), SPEED, CROSSINGS
+  (completed pedestrian crossings), TIME. All measured, never
+  decorative; Pause freezes them, +/- scales them, R zeroes them
+  and returns to Normal/day.
+- Rush Hour (P): demand target x1.5 under the 44-car cap with
+  halved spawn interval through the same safe off-screen entry, and
+  green lengthened 6 s to 9 s at each clock's next cycle boundary
+  (never shortened, so Layer 12 pedestrian safety holds; yellow
+  2 s/all-red 3 s unchanged; T still ends green early only).
+  Pedestrian clearance: all-red extends, capped at 15 s, while a
+  crosser is still active, and crossers detour around a queued car
+  standing on the crosswalk — Rush spillback in 2x2/4x2 produced
+  conflicting-green violations before this, 0 after.
+- Day/night (N, Wenza request): 4 s gradual fade on scaled sim
+  time (Pause freezes mid-fade, +/- scales it, R returns to day).
+  Fragment-shader blue-grey tint with per-draw exemption (city
+  full, cars 0.45, pedestrians 0.35, signals/HUD/glow exempt), lit
+  windows and lamp halos from generated city geometry (every
+  layout + resize extension), headlight beams and taillight glow
+  per car, cloud shadow at half strength at night. Visual only;
+  traffic timing/behaviour unchanged.
+- Verification (2026-12-23): build 0 warnings/0 errors; full
+  `--self-test` PASS including new `hud-rush` line (clock green
+  6->9->6 with no truncation, measured demand over 180 s in 1x1:
+  normal spawned=105 avgCars=13.6 passed=104 avgWait=5.3s, Rush
+  spawned=163 avgCars=20.8 passed=154 avgWait=5.1s, reset zeroes
+  stats/mode, Rush soak with toggles + T in every layout:
+  violations 0, min pedestrian separation 18.0 px, HUD panel
+  geometry inside the visible rect with no overlaps at
+  1600x1000/1920x800/900x1300/640x400, help on and off) and
+  `day-night` line (toggle/fade/pause-freeze/speed-scale/reset-day,
+  palette differs, Rush+night soak violations 0 in every layout),
+  plus all prior layout lines PASS (overlap/red/stopped-in-box/
+  conflicts/pedestrian violations 0). Actual app screenshots under
+  Xvfb inspected in `screenshots-layer13` outside the repo:
+  stats-normal-1x1, rush-1x1 (21 cars, RUSH HOUR indicator),
+  help-continuous-text (P/N lines), stats-2x2,
+  resize-wide/tall/small, night-1x1 and night-rush-1x1 (lit
+  windows, lamp halos, headlight beams, signals/crosswalks/HUD
+  readable).
+- Honest limits: AVG WAIT reads 0.0 s until the first queued car
+  leaves (initial cars placed beyond the intersection pass with no
+  wait); the statistics panel covers part of the top-right block in
+  dense layouts and at 640x400 (compact mode, signals/crosswalks
+  still visible); night tint is a shader grade, not per-material
+  night art; pedestrian-clearance hold can delay a green by up to
+  15 s in pathological spillback.
+- If Wenza rejects this layer, return to
+  `feature/12-pedestrians-cloud`. Next after approval: final
+  integration (layers 03-13 into `main`), report and packaging for
+  2026-12-27 delivery; turning only if time allows.
+
 ## Layer 12 pedestrians + cloud shadow awaiting Wenza test
 
 - `feature/12-pedestrians-cloud` from layer 11 (`716669f`), not

@@ -21,6 +21,8 @@ public sealed class MainWindow : GameWindow
     private ShapeBatch _roofMesh = null!;
     private ShapeBatch _signalBatch = null!;
     private readonly ShapeBatch _pedestrianBatch = new();
+    private readonly ShapeBatch _nightGlowBatch = new();
+    private float _cloudAlphaScale = 1f;
     private List<ShapeBatch> _cloudBlobMeshes = new();
     private readonly List<ShapeBatch> _lampFans = new();
     private readonly List<ShapeBatch> _faceLoops = new();
@@ -102,6 +104,9 @@ public sealed class MainWindow : GameWindow
         // Resizing while paused only prepopulates the newly revealed
         // extension (layout, not time); existing cars stay frozen.
         _simulation.SetVisibleRect(CurrentVisibleRect());
+        // Day/night fade runs on scaled sim time: Pause freezes it
+        // mid-transition, +/- scales it with the simulation.
+        _controls.UpdateNight(_controls.ScaleDelta((float)args.Time));
         if (_controls.Paused)
             return; // frozen: cars, signals, spawning, commitments
         _simulation.Update(_controls.ScaleDelta((float)args.Time));
@@ -116,8 +121,9 @@ public sealed class MainWindow : GameWindow
     /// <summary>
     /// Layer 11 keyboard commands (edge-triggered via OnKeyDown, so
     /// holding a key never machine-guns toggles; +/- may repeat).
-    /// Space pause, +/- speed, C add car, T force signal, R reset,
-    /// H help, Esc exit. A/F are undocumented aliases for C/T.
+    /// Space pause, +/- speed, C add car, T force signal, P rush
+    /// hour, N day/night, R reset, H help, Esc exit. A/F are
+    /// undocumented aliases for C/T.
     /// </summary>
     protected override void OnKeyDown(KeyboardKeyEventArgs e)
     {
@@ -156,6 +162,14 @@ public sealed class MainWindow : GameWindow
                     ShowMessage(_simulation.ForceSignal() > 0
                         ? "SIGNAL ADVANCED"
                         : "SIGNAL CLEARING");
+                break;
+            case Keys.P when !e.IsRepeat:
+                ShowMessage(_simulation.ToggleRushHour()
+                    ? "RUSH HOUR ON"
+                    : "RUSH HOUR OFF");
+                break;
+            case Keys.N when !e.IsRepeat:
+                ShowMessage(_controls.ToggleNight() ? "NIGHT" : "DAY");
                 break;
             case Keys.R when !e.IsRepeat:
                 _simulation.Reset();
@@ -231,6 +245,10 @@ public sealed class MainWindow : GameWindow
         // resizes and DPI changes (framebuffer != client size) stay
         // correct.
         GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
+        // Clear colour follows the fade so extension ground beyond
+        // the drawn city matches the night palette too.
+        GL.ClearColor(Palette.Lerp(
+            Palette.Ground, Palette.NightGround, _controls.NightMix));
         GL.Clear(ClearBufferMask.ColorBufferBit);
         VisibleWorldRect visible = CurrentVisibleRect();
         Matrix4 projection = Matrix4.CreateOrthographicOffCenter(
@@ -241,9 +259,13 @@ public sealed class MainWindow : GameWindow
 
         // Static city Triangles, then GL Lines (curb arcs/joints) and
         // GL Points (DDA dotted guidance), all under traffic.
-        _renderer.Draw(_city.Static, Matrix4.Identity, _view, projection);
-        _renderer.Draw(_city.StaticLines, Matrix4.Identity, _view, projection);
-        _renderer.Draw(_city.StaticPoints, Matrix4.Identity, _view, projection, pointSize);
+        float night = _controls.NightMix;
+        _renderer.Draw(_city.Static, Matrix4.Identity, _view, projection,
+            nightMix: night);
+        _renderer.Draw(_city.StaticLines, Matrix4.Identity, _view, projection,
+            nightMix: night);
+        _renderer.Draw(_city.StaticPoints, Matrix4.Identity, _view, projection,
+            pointSize, night);
 
         // Building cast shadows: unit square scaled non-uniformly,
         // sheared by the fixed sun, translated to each footprint.
@@ -257,9 +279,11 @@ public sealed class MainWindow : GameWindow
                 Transforms.Translate(
                     building.Centre.X + 7f + building.HeightLevel * 5f,
                     building.Centre.Y + 8f + building.HeightLevel * 6f);
-            _renderer.Draw(_buildingShadowMesh, shadow, _view, projection);
+            _renderer.Draw(_buildingShadowMesh, shadow, _view, projection,
+                nightMix: night);
         }
-        _renderer.Draw(_city.Buildings, Matrix4.Identity, _view, projection);
+        _renderer.Draw(_city.Buildings, Matrix4.Identity, _view, projection,
+            nightMix: night);
 
         // Roof plant: one asymmetric mesh, reflected on alternate
         // buildings (determinant -1), scaled uniformly, translated.
@@ -273,50 +297,131 @@ public sealed class MainWindow : GameWindow
                     ? Transforms.ReflectAcrossYAxis()
                     : Matrix4.Identity) *
                 Transforms.Translate(building.Centre.X, building.Centre.Y);
-            _renderer.Draw(_roofMesh, roof, _view, projection);
+            _renderer.Draw(_roofMesh, roof, _view, projection, nightMix: night);
         }
 
         // Car shadows (midpoint-ellipse TriangleFan, sheared), then cars.
         foreach (var car in _simulation.Cars)
-            _renderer.Draw(_carShadowMeshes[car.Type], car.ShadowModel, _view, projection);
+            _renderer.Draw(_carShadowMeshes[car.Type], car.ShadowModel, _view,
+                projection, nightMix: night);
         foreach (var car in _simulation.Cars)
         {
             ShapeBatch mesh = _carMeshes[(car.Type, car.Colour)];
-            _renderer.Draw(mesh, car.Model, _view, projection);
+            _renderer.Draw(mesh, car.Model, _view, projection,
+                nightMix: night, nightExempt: 0.45f);
         }
 
         // Layer 12 pedestrians above the cars they cross in front of
         // (never in front of a conflicting green; see Pedestrian).
         _simulation.Pedestrians.BuildBatch(_pedestrianBatch);
-        _renderer.Draw(_pedestrianBatch, Matrix4.Identity, _view, projection);
+        _renderer.Draw(_pedestrianBatch, Matrix4.Identity, _view, projection,
+            nightMix: night, nightExempt: 0.35f);
 
         // Signals: housing Triangles, lamp TriangleFans, and
         // backplate LineLoops, rebuilt each frame for lamp colours.
         SignalHeadRenderer.Build(
             _signalBatch, _lampFans, _faceLoops, _simulation.Intersections);
-        _renderer.Draw(_signalBatch, Matrix4.Identity, _view, projection);
+        _renderer.Draw(_signalBatch, Matrix4.Identity, _view, projection,
+            nightMix: night, nightExempt: 0.85f);
         foreach (ShapeBatch fan in _lampFans)
-            _renderer.Draw(fan, Matrix4.Identity, _view, projection);
+            _renderer.Draw(fan, Matrix4.Identity, _view, projection,
+                nightMix: night, nightExempt: 0.9f);
         foreach (ShapeBatch loop in _faceLoops)
-            _renderer.Draw(loop, Matrix4.Identity, _view, projection);
+            _renderer.Draw(loop, Matrix4.Identity, _view, projection,
+                nightMix: night, nightExempt: 0.85f);
 
         // Layer 12 cloud shadow above city/cars/pedestrians/signals,
         // below the HUD: three translucent midpoint-ellipse fans,
         // scaled and lightly sheared (see CloudShadow).
+        // Cloud shadow fades to half strength at night: moonlight
+        // does not cast a hard daytime shadow.
+        float cloudAlphaScale = 1f - 0.5f * night;
+        if (Math.Abs(cloudAlphaScale - _cloudAlphaScale) > 0.02f)
+        {
+            _cloudAlphaScale = cloudAlphaScale;
+            _cloudBlobMeshes =
+                _simulation.CloudShadow.BuildBlobMeshes(cloudAlphaScale);
+        }
         for (int i = 0; i < _cloudBlobMeshes.Count; i++)
         {
             _renderer.Draw(_cloudBlobMeshes[i],
                 _simulation.CloudShadow.ModelFor(
                     _simulation.CloudShadow.Blobs[i]),
-                _view, projection);
+                _view, projection, nightMix: night);
+        }
+
+        // Night glow above the tint, below the HUD: lit windows,
+        // lamp halos, headlight beams and taillight glow. Alpha is
+        // scaled by the fade, so dusk brightens gradually.
+        if (night > 0.01f)
+        {
+            BuildNightGlow(visible, night);
+            _renderer.Draw(_nightGlowBatch, Matrix4.Identity, _view,
+                projection, nightMix: night, nightExempt: 1f);
         }
 
         // Controls overlay last, anchored to the visible rect.
         _hud.Build(visible, FramebufferSize.Y, _controls.Paused,
-            _controls.SpeedLabel, _simulation.Cars.Count, _showHelp, _message);
-        _renderer.Draw(_hud.Batch, Matrix4.Identity, _view, projection);
+            _controls.SpeedLabel,
+            new HudStats(
+                _simulation.RushHour,
+                _controls.Night,
+                _simulation.PassedCars,
+                _simulation.AverageWaitSeconds,
+                _simulation.Cars.Count,
+                _simulation.QueueCount,
+                _simulation.Pedestrians.CompletedCrossings,
+                _simulation.SimulationTime),
+            _showHelp, _message);
+        _renderer.Draw(_hud.Batch, Matrix4.Identity, _view, projection,
+            nightMix: night, nightExempt: 1f);
 
         SwapBuffers();
+    }
+
+    /// <summary>
+    /// Layer 13 night glow from generated city geometry: every lit
+    /// window rect and street lamp the city builder placed (all
+    /// layouts and the resize extension), plus a headlight beam and
+    /// taillight glow per car. Culled to the visible rect.
+    /// </summary>
+    private void BuildNightGlow(VisibleWorldRect visible, float night)
+    {
+        _nightGlowBatch.Clear();
+        foreach (var window in _city.LitWindows)
+        {
+            if (window.X1 < visible.X0 || window.X0 > visible.X1 ||
+                window.Y1 < visible.Y0 || window.Y0 > visible.Y1)
+                continue;
+            _nightGlowBatch.AddRect(window.X0, window.Y0,
+                window.X1, window.Y1, Palette.LitWindow(0.85f * night));
+        }
+        foreach (Vector2 lamp in _city.LampPositions)
+        {
+            if (lamp.X < visible.X0 - 40f || lamp.X > visible.X1 + 40f ||
+                lamp.Y < visible.Y0 - 40f || lamp.Y > visible.Y1 + 40f)
+                continue;
+            _nightGlowBatch.DrawCircleMidpoint(lamp, 30f,
+                Palette.LampHalo(0.16f * night));
+            _nightGlowBatch.DrawCircleMidpoint(lamp, 7f,
+                Palette.LampHalo(0.55f * night));
+        }
+        foreach (var car in _simulation.Cars)
+        {
+            var forward = new Vector2(
+                MathF.Cos(car.Angle), MathF.Sin(car.Angle));
+            var side = new Vector2(-forward.Y, forward.X);
+            Vector2 nose = car.Position + forward * 34f;
+            Vector2 beamEnd = car.Position + forward * 118f;
+            _nightGlowBatch.AddTriangle(nose,
+                beamEnd + side * 30f, beamEnd - side * 30f,
+                Palette.HeadlightBeam(0.22f * night));
+            _nightGlowBatch.DrawCircleMidpoint(nose, 6f,
+                Palette.HeadlightBeam(0.75f * night));
+            _nightGlowBatch.DrawCircleMidpoint(
+                car.Position - forward * 34f, 6f,
+                Palette.TailGlow(0.65f * night));
+        }
     }
 
     private static bool Visible(BuildingInstance b, VisibleWorldRect visible)

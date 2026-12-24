@@ -922,9 +922,9 @@ public sealed class PedestrianSystem
         Intersection intersection = edge.Intersection!;
         SignalClock clock = intersection.Signals;
         float parallelGreenRemaining = edge.WalksEastWest
-            ? clock.EastWestGreen ? SignalClock.GreenTime - clock.Phase : 0f
+            ? clock.EastWestGreen ? clock.GreenDuration - clock.Phase : 0f
             : clock.NorthSouthGreen
-                ? SignalClock.AxisTime + SignalClock.GreenTime - clock.Phase
+                ? clock.AxisDuration + clock.GreenDuration - clock.Phase
                 : 0f;
         // From the set-back waiting bay the walk to the far sidewalk
         // is the crossing plus the setback.
@@ -1176,7 +1176,10 @@ public sealed class PedestrianSystem
         }
 
         // Never step into a car body while crossing: a dense-layout
-        // queue can creep over the crosswalk after the start check.
+        // queue can creep over the crosswalk after the start check
+        // (Rush Hour spillback in 4x2 did exactly this). The margin
+        // is small so the crosser can squeeze past a stopped car
+        // instead of waiting in the road for the conflicting green.
         if (agent.Ped.IsCrossing && cars is not null)
         {
             foreach (Car car in cars)
@@ -1185,8 +1188,8 @@ public sealed class PedestrianSystem
                     ? Car.Length * 0.5f : Car.Width * 0.5f;
                 float halfY = car.Route.IsEastWest
                     ? Car.Width * 0.5f : Car.Length * 0.5f;
-                if (Math.Abs(candidate.X - car.Position.X) < halfX + 10f &&
-                    Math.Abs(candidate.Y - car.Position.Y) < halfY + 10f)
+                if (Math.Abs(candidate.X - car.Position.X) < halfX + 4f &&
+                    Math.Abs(candidate.Y - car.Position.Y) < halfY + 4f)
                     return false;
             }
         }
@@ -1242,7 +1245,12 @@ public sealed class PedestrianSystem
             {
                 var band = edge.Marking.Crosswalk;
                 float alongPad = 34f;
-                float acrossPad = 7f;
+                // Across pad is wide enough to detour around a queued
+                // car standing on the crosswalk (its body is longer
+                // than the 36 px band) and still clear the road
+                // before the conflicting green; the car-body check
+                // above keeps the detour out of moving traffic.
+                float acrossPad = 38f;
                 float padX = edge.WalksEastWest ? alongPad : acrossPad;
                 float padY = edge.WalksEastWest ? acrossPad : alongPad;
                 if (candidate.X < band.X0 - padX ||

@@ -12,6 +12,36 @@ public sealed class SimulationControls
     private int _speedIndex = 2; // 1x
 
     public bool Paused { get; private set; }
+
+    /// <summary>Layer 13: night target state (N key).</summary>
+    public bool Night { get; private set; }
+
+    /// <summary>
+    /// Day/night transition mix: 0 = day, 1 = night. Moves toward
+    /// the target over <see cref="NightTransitionSeconds"/> of scaled
+    /// simulation time, so Pause freezes the fade mid-way and +/-
+    /// speeds/slows it with the simulation. Visual only: traffic
+    /// timing and behaviour never read this.
+    /// </summary>
+    public float NightMix { get; private set; }
+    public const float NightTransitionSeconds = 4f;
+
+    public bool ToggleNight()
+    {
+        Night = !Night;
+        return Night;
+    }
+
+    /// <summary>Advance the fade by already-scaled delta time.</summary>
+    public void UpdateNight(float scaledDeltaTime)
+    {
+        if (scaledDeltaTime <= 0f)
+            return;
+        float step = scaledDeltaTime / NightTransitionSeconds;
+        NightMix = Night
+            ? Math.Min(1f, NightMix + step)
+            : Math.Max(0f, NightMix - step);
+    }
     public float Speed => SpeedSteps[_speedIndex];
     public string SpeedLabel => Speed switch
     {
@@ -51,5 +81,8 @@ public sealed class SimulationControls
     {
         Paused = false;
         _speedIndex = 2;
+        // R returns to day deterministically, fade included.
+        Night = false;
+        NightMix = 0f;
     }
 }
