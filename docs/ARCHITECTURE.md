@@ -19,6 +19,7 @@ Pixel-Drivers/
    │  ├─ TrafficNetwork.cs
    │  ├─ TrafficSimulation.cs
    │  ├─ SimulationControls.cs
+   │  ├─ LayoutPicker.cs
    │  └─ SelfTest.cs
    ├─ Scene/
    │  ├─ City.cs
@@ -29,6 +30,7 @@ Pixel-Drivers/
    │  ├─ Palette.cs
    │  ├─ Pedestrian.cs
    │  ├─ CloudShadow.cs
+   │  ├─ CityLayouts.cs
    │  └─ Hud.cs
    └─ Shaders/
       ├─ basic.vert
@@ -150,3 +152,19 @@ pedestrians partial, signals/HUD/glow exempt) and builds a glow
 batch from generated city geometry (`City.LitWindows`,
 `City.LampPositions`) plus per-car headlight beams/taillight glow.
 Night is visual only; traffic timing and behaviour never read it.
+
+## Layer 14 layout picker, statistics toggle
+
+`Scene/CityLayouts.cs` is the single definition of the five
+verified layouts (1x1/2x2/3x2/4x2/3x3); the picker menu and the
+self-test soaks both build from it. `Simulation/LayoutPicker.cs`
+is the pure menu state (open at launch, digit select, Enter
+confirm, L reopen); `MainWindow` freezes update/render state
+behind the menu, rebuilds city/simulation/cloud from scratch on
+selection (replacement built before swapping, so a failure keeps
+the running layout with a message), and ignores other commands
+while the menu is open. `Scene/Hud.cs` draws the centred menu
+with a true miniature per row, scaled from each layout's road
+lists in city colours. S toggles the statistics panel visually
+only; measuring continues and the preference survives R and
+layout switches.

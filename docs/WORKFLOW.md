@@ -59,11 +59,12 @@ baseline + configurable intersections + single-intersection traffic = main
 | 10 | `feature/10-vehicle-city-visuals-v2` | Six vehicle silhouettes in one collision envelope; building families, parking/courtyards, street furniture, clustered greenery | Implemented from layer 9; awaiting Wenza test, not merged |
 | 11 | `feature/11-controls` | Pause/speed/add-car/force-signal/reset/help keyboard+mouse controls with primitive-drawn overlay | Implemented from layer 10; awaiting Wenza test, not merged |
 | 12 | `feature/12-pedestrians-cloud` | Errand-running pedestrian population on a sidewalk graph (hard 18 px separation, crosswalk-only parallel-green crossing with start-margin rule) + 3-blob translucent cloud shadow | Implemented from layer 11; pushed as `dadb3fa` + errand enhancement `f6d21d1` with Wenza approval, not merged |
-| 13 | `feature/13-hud-rush-hour` | Measured statistics HUD + continuous-stroke text, Rush Hour (demand x1.5 + 9 s green), day/night fade with lit windows/lamp halos/headlights | Implemented from layer 12; local only awaiting Wenza test/approval, not merged |
+| 13 | `feature/13-hud-rush-hour` | Measured statistics HUD + continuous-stroke text, Rush Hour (demand x1.5 + 9 s green), day/night fade with lit windows/lamp halos/headlights | Implemented from layer 12; pushed as `649c0e1` with Wenza approval, not merged |
+| 14 | `feature/14-layout-picker` | Layout choice menu before play (1-5 verified layouts, true miniature previews, Enter start, L reopen) + S statistics-panel toggle | Implemented from layer 13; local only awaiting Wenza test/approval, not merged |
 
 ### Layer rules
 
-- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/14-<short-name>`) so branch lists sort in layer order, documentation-only work
+- Number feature layers chronologically as `feature/NN-<short-name>` (next: `feature/15-<short-name>`) so branch lists sort in layer order, documentation-only work
   `docs/<short-name>`, fixes `fix/<short-name>`, and compatibility trials
   `integration/<combination>`.
 - Start a dependent layer from the latest accepted layer it needs. For

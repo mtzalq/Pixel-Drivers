@@ -33,6 +33,16 @@ public sealed class Hud
     /// <summary>Panel rectangles from the last Build, for self-tests.</summary>
     public List<(float X, float Y, float Width, float Height)> PanelRects { get; } = new();
 
+    /// <summary>Picker panel rectangle from the last Build, if open.</summary>
+    public (float X, float Y, float Width, float Height)? PickerRect
+    { get; private set; }
+
+    /// <summary>Intersections drawn in each picker thumbnail, in
+    /// menu order, from the last Build; self-test evidence that the
+    /// previews show the real layout counts (1/4/6/8/9).</summary>
+    public int[] PickerThumbnailIntersections { get; private set; } =
+        Array.Empty<int>();
+
     /// <summary>Rebuild the overlay for this frame.</summary>
     public void Build(
         VisibleWorldRect visible,
@@ -41,10 +51,15 @@ public sealed class Hud
         string speedLabel,
         HudStats stats,
         bool showHelp,
-        string? message)
+        string? message,
+        bool showLayoutPicker = false,
+        int selectedLayout = 0,
+        bool showStatistics = true)
     {
         Batch.Clear();
         PanelRects.Clear();
+        PickerRect = null;
+        PickerThumbnailIntersections = Array.Empty<int>();
 
         // Design units: 1 unit = 1 world px at 1600x1000. On smaller
         // windows the overlay grows in world units so it stays legible
@@ -72,6 +87,15 @@ public sealed class Hud
             paused || stats.RushHour ? Palette.HudAccent : Palette.HudText);
         y += chipHeight + 10f * unit;
 
+        // Layer 14: while the layout menu is open it replaces the
+        // help/statistics panels, so the frozen preview city stays
+        // visible around one centred panel at every window size.
+        if (showLayoutPicker)
+        {
+            BuildLayoutPicker(visible, unit, selectedLayout);
+            return;
+        }
+
         if (showHelp)
         {
             (string Key, string Action)[] lines =
@@ -84,6 +108,10 @@ public sealed class Hud
                 ("N", "DAY / NIGHT"),
                 ("R", "RESET"),
                 ("H", "HELP ON/OFF"),
+                ("S", "STATISTICS ON/OFF"),
+                ("L", "CHOOSE LAYOUT"),
+                ("1-5", "PICK IN MENU"),
+                ("ENTER", "START IN MENU"),
                 ("CLICK", "SIGNAL OR ROAD"),
                 ("WHEEL", "SIM SPEED"),
                 ("ESC", "EXIT"),
@@ -115,7 +143,10 @@ public sealed class Hud
             DrawText(hint, x + 12f * unit, y + 11f * unit, pixel, Palette.HudMuted);
         }
 
-        BuildStatistics(visible, margin, unit, speedLabel, stats);
+        // S toggles this panel only; statistics keep measuring in
+        // the simulation either way, so re-showing is always current.
+        if (showStatistics)
+            BuildStatistics(visible, margin, unit, speedLabel, stats);
 
         if (!string.IsNullOrEmpty(message))
         {
@@ -128,6 +159,171 @@ public sealed class Hud
             DrawText(message, toastX + 18f * unit, toastY + 15f * unit,
                 pixel, Palette.HudAccent);
         }
+    }
+
+    /// <summary>
+    /// Layer 14 layout menu, centred on the visible rect: one row per
+    /// verified layout from <see cref="CityLayouts"/>, digit to pick,
+    /// Enter to start, with a true miniature of that layout beside
+    /// each row (see DrawLayoutThumbnail). Same primitive panel and
+    /// continuous-stroke text as the rest of the HUD; sized from the
+    /// same unit, so it tracks screen size on resize with no bars or
+    /// stretch and stays fully inside the visible rect to 640x400.
+    /// </summary>
+    private void BuildLayoutPicker(
+        VisibleWorldRect visible, float unit, int selectedLayout)
+    {
+        float pixel = 3.4f * unit;
+        float rowHeight = 80f * unit;
+        float panelWidth = Math.Min(660f * unit,
+            visible.Width - 36f * unit);
+        float panelHeight = 64f * unit +
+            CityLayouts.All.Length * rowHeight + 52f * unit;
+        float x = visible.CentreX - panelWidth * 0.5f;
+        float y = visible.CentreY - panelHeight * 0.5f;
+        // Extra-dark backing so menu text stays readable over the
+        // frozen preview city behind it.
+        Batch.AddRoundedRect(x, y, x + panelWidth, y + panelHeight,
+            12f * unit, new Color4(0.08f, 0.09f, 0.12f, 0.94f));
+        Panel(x, y, panelWidth, panelHeight, unit);
+        PickerRect = (x, y, panelWidth, panelHeight);
+        PickerThumbnailIntersections =
+            new int[CityLayouts.All.Length];
+
+        string title = "CHOOSE LAYOUT";
+        DrawText(title,
+            visible.CentreX - TextWidth(title, 4.2f * unit) * 0.5f,
+            y + 18f * unit, 4.2f * unit, Palette.HudAccent);
+
+        // Thumbnail keeps the city core aspect (1600x1000), so the
+        // miniature is the real geometry scaled, never stretched.
+        float thumbWidth = 112f * unit;
+        float thumbHeight = thumbWidth * City.Height / City.Width;
+        float rowY = y + 64f * unit;
+        for (int i = 0; i < CityLayouts.All.Length; i++)
+        {
+            CityLayout layout = CityLayouts.All[i];
+            bool selected = i == selectedLayout;
+            if (selected)
+            {
+                // Highlight bar behind the chosen row.
+                var highlight = new Color4(
+                    Palette.HudAccent.R, Palette.HudAccent.G,
+                    Palette.HudAccent.B, 0.28f);
+                Batch.AddRoundedRect(
+                    x + 12f * unit, rowY - 6f * unit,
+                    x + panelWidth - 12f * unit,
+                    rowY + rowHeight - 8f * unit,
+                    8f * unit, highlight);
+            }
+            string note = layout.Recommended
+                ? "SAFE"
+                : i == CityLayouts.All.Length - 1 ? "MAX" : "";
+            string line =
+                $"{i + 1}   {layout.Name}   " +
+                $"{layout.Intersections} " +
+                (layout.Intersections == 1 ? "INTERSECTION" : "INTERSECTIONS") +
+                (note.Length > 0 ? $"   {note}" : "");
+            DrawText(line, x + 32f * unit,
+                rowY + (rowHeight - 5f * pixel) * 0.5f - 6f * unit,
+                pixel,
+                selected ? Palette.HudAccent : Palette.HudText);
+            PickerThumbnailIntersections[i] = DrawLayoutThumbnail(
+                layout,
+                x + panelWidth - 32f * unit - thumbWidth,
+                rowY + (rowHeight - thumbHeight) * 0.5f - 6f * unit,
+                thumbWidth, thumbHeight, unit);
+            rowY += rowHeight;
+        }
+
+        string footer = "1-5 SELECT    ENTER START";
+        DrawText(footer,
+            visible.CentreX - TextWidth(footer, pixel) * 0.5f,
+            y + panelHeight - 38f * unit, pixel, Palette.HudMuted);
+    }
+
+    /// <summary>
+    /// True miniature of a layout, drawn by one rule from the
+    /// layout's own road lists scaled from the 1600x1000 core into
+    /// the thumbnail rect, in the city's own colours: ground, dark
+    /// roads with yellow centre lines, intersection boxes, white
+    /// crosswalk strips on every approach, and a signal dot at
+    /// every intersection. Returns how many intersections were
+    /// drawn, which is exactly the layout's intersection count.
+    /// </summary>
+    private int DrawLayoutThumbnail(
+        CityLayout layout, float tx, float ty,
+        float thumbWidth, float thumbHeight, float unit)
+    {
+        float sx = thumbWidth / City.Width;
+        float sy = thumbHeight / City.Height;
+        Batch.AddRect(tx, ty, tx + thumbWidth, ty + thumbHeight,
+            Palette.Ground);
+
+        // Roads across the whole core, centre line down each.
+        foreach (var road in layout.VerticalRoads)
+        {
+            Batch.AddRect(tx + road.X0 * sx, ty,
+                tx + road.X1 * sx, ty + thumbHeight, Palette.Road);
+            float centre = tx + (road.X0 + road.X1) * 0.5f * sx;
+            Batch.AddRect(centre - 2f * sx * 10f, ty,
+                centre + 2f * sx * 10f, ty + thumbHeight,
+                Palette.CenterLine);
+        }
+        foreach (var road in layout.HorizontalRoads)
+        {
+            Batch.AddRect(tx, ty + road.Y0 * sy,
+                tx + thumbWidth, ty + road.Y1 * sy, Palette.Road);
+            float centre = ty + (road.Y0 + road.Y1) * 0.5f * sy;
+            Batch.AddRect(tx, centre - 2f * sy * 10f,
+                tx + thumbWidth, centre + 2f * sy * 10f,
+                Palette.CenterLine);
+        }
+
+        // Every road pair: intersection box, four crosswalk strips,
+        // one signal dot. Same generation rule as the real city.
+        int drawn = 0;
+        for (int v = 0; v < layout.VerticalRoads.Length; v++)
+        for (int h = 0; h < layout.HorizontalRoads.Length; h++)
+        {
+            var vertical = layout.VerticalRoads[v];
+            var horizontal = layout.HorizontalRoads[h];
+            float ix0 = tx + vertical.X0 * sx;
+            float ix1 = tx + vertical.X1 * sx;
+            float iy0 = ty + horizontal.Y0 * sy;
+            float iy1 = ty + horizontal.Y1 * sy;
+            Batch.AddRect(ix0, iy0, ix1, iy1, Palette.Road);
+            float strip = 16f * sy;
+            float inset = 10f * sx;
+            // Crosswalks north/south across the vertical road and
+            // west/east across the horizontal road.
+            Batch.AddRect(ix0 + inset, iy0 - strip - 4f * sy,
+                ix1 - inset, iy0 - 4f * sy, Palette.Line);
+            Batch.AddRect(ix0 + inset, iy1 + 4f * sy,
+                ix1 - inset, iy1 + strip + 4f * sy, Palette.Line);
+            Batch.AddRect(ix0 - strip - 4f * sx, iy0 + inset,
+                ix0 - 4f * sx, iy1 - inset, Palette.Line);
+            Batch.AddRect(ix1 + 4f * sx, iy0 + inset,
+                ix1 + strip + 4f * sx, iy1 - inset, Palette.Line);
+            Batch.DrawCircleMidpoint(
+                new Vector2(ix1 + 5f * unit, iy0 - 5f * unit),
+                3f * unit,
+                (v + h) % 2 == 0 ? Palette.Green : Palette.Red);
+            drawn++;
+        }
+
+        // Frame so the miniature reads as one picture of the city.
+        float thickness = Math.Max(1.2f, 1.6f * unit);
+        Batch.DrawLineBresenham(new Vector2(tx, ty),
+            new Vector2(tx + thumbWidth, ty), thickness, Palette.HudMuted);
+        Batch.DrawLineBresenham(new Vector2(tx + thumbWidth, ty),
+            new Vector2(tx + thumbWidth, ty + thumbHeight),
+            thickness, Palette.HudMuted);
+        Batch.DrawLineBresenham(new Vector2(tx + thumbWidth, ty + thumbHeight),
+            new Vector2(tx, ty + thumbHeight), thickness, Palette.HudMuted);
+        Batch.DrawLineBresenham(new Vector2(tx, ty + thumbHeight),
+            new Vector2(tx, ty), thickness, Palette.HudMuted);
+        return drawn;
     }
 
     /// <summary>

@@ -1,6 +1,6 @@
 # Project Status
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ## Working now
 
@@ -42,6 +42,45 @@ Last updated: 2026-12-23
   and visible queues without overlap. Wenza then visually tested and
   accepted this layer; it is merged into `main`, while
   `feature/02-single-intersection-traffic` remains preserved as its snapshot.
+
+## Layer 14 layout picker + statistics toggle awaiting Wenza test
+
+- `feature/14-layout-picker` from layer 13 (`dc9b480`), local only,
+  not pushed, not merged; `main` unchanged.
+- The game opens on a centred layout menu with the simulation
+  frozen as a live preview. Digits 1-5 select only the five
+  self-test-verified layouts (1x1 default, 2x2, 3x2 SAFE/
+  recommended with 6 intersections, 4x2, 3x3 MAX with 9), Enter
+  starts play, L reopens the menu frozen during play, Esc still
+  exits, and other commands are ignored behind the menu.
+  Layouts are defined once in `Scene/CityLayouts.cs`; the
+  self-test soaks build from the same definitions.
+- Each menu row shows a true miniature drawn from that layout's
+  own road lists scaled from the 1600x1000 core in city colours
+  (roads, centre lines, intersection boxes, crosswalk strips,
+  signal dot per intersection; drawn counts 1/4/6/8/9).
+- Selecting a layout rebuilds city/simulation/cloud from scratch
+  with a clean deterministic start (counters zero, Normal, day).
+  The replacement is built before swapping, so a failed rebuild
+  keeps the running layout, reverts the highlight, and shows a
+  message instead of crashing; wrong keys are ignored and rapid
+  repeated switching/open-close stays stable.
+- S toggles the statistics panel (default shown, visual only,
+  measuring continues, preference survives R and layout switches
+  like the help preference). Help panel lists L, 1-5, Enter, S.
+- Verification: build 0 warnings/0 errors; self-test
+  `layout-picker` line PASS (default open 1x1, choices
+  1/4/6/8/9, frozen until Enter, L reopen, rebuild resets,
+  rapid 1-2-3-4-5-1 cycle with wrong digits and zero
+  exceptions, thumbnail intersection counts, menu geometry at
+  1600x1000/1920x800/900x1300/640x400, S toggle removes exactly
+  the statistics panel), plus the full self-test over all five
+  layouts. Screenshots in `screenshots-layout-picker` outside
+  the repo: menu with true previews, 3x2 started with six
+  intersections running, menu at 640x400, statistics hidden.
+- If Wenza rejects this layer, return to
+  `feature/13-hud-rush-hour`. Next after approval: final
+  integration, report and packaging for 2026-12-27.
 
 ## Layer 13 HUD statistics + Rush Hour + day/night awaiting Wenza test
 

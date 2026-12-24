@@ -82,35 +82,24 @@ public static class SelfTest
 
     public static int Run(string? only = null)
     {
+        // Layout cities come from CityLayouts, the same definitions
+        // the Layer 14 picker offers, so menu and soaks cannot drift.
         var layouts = new[]
         {
-            new Layout("default-1x1", new City(), 600),
-            new Layout(
-                "wenza-2x2",
-                new City(
-                    new[] { (420f, 560f), (1040f, 1180f) },
-                    new[] { (280f, 420f), (660f, 800f) }),
-                600),
-            new Layout(
-                "dense-3x2",
-                new City(
-                    new[] { (300f, 440f), (730f, 870f), (1160f, 1300f) },
-                    new[] { (280f, 420f), (660f, 800f) }),
-                300),
-            new Layout(
-                "wenza-4x2",
-                new City(
-                    new[] { (210f, 350f), (530f, 670f), (850f, 990f), (1170f, 1310f) },
-                    new[] { (280f, 420f), (660f, 800f) }),
-                300),
-            new Layout(
-                "dense-3x3",
-                new City(
-                    new[] { (300f, 440f), (730f, 870f), (1160f, 1300f) },
-                    new[] { (180f, 320f), (430f, 570f), (680f, 820f) }),
-                300)
+            new Layout("default-1x1", CityLayouts.All[0].CreateCity(), 600),
+            new Layout("wenza-2x2", CityLayouts.All[1].CreateCity(), 600),
+            new Layout("dense-3x2", CityLayouts.All[2].CreateCity(), 300),
+            new Layout("wenza-4x2", CityLayouts.All[3].CreateCity(), 300),
+            new Layout("dense-3x3", CityLayouts.All[4].CreateCity(), 300)
         };
 
+        if (only == "layout-picker")
+        {
+            bool ok = CheckLayoutPicker(out string onlyDetail);
+            Console.WriteLine(
+                $"SELF-TEST layout-picker {(ok ? "PASS" : "FAIL")} {onlyDetail}");
+            return ok ? 0 : 1;
+        }
         if (only == "hud-rush")
         {
             bool ok = CheckHudRush(layouts, out string onlyDetail);
@@ -176,6 +165,11 @@ public static class SelfTest
         Console.WriteLine(
             $"SELF-TEST controls {(controlsPassed ? "PASS" : "FAIL")} {controlsDetail}");
 
+        bool pickerPassed = CheckLayoutPicker(out string pickerDetail);
+        Console.WriteLine(
+            $"SELF-TEST layout-picker {(pickerPassed ? "PASS" : "FAIL")} " +
+            pickerDetail);
+
         bool pedestriansPassed = CheckPedestriansAndCloud(
             layouts, out string pedestriansDetail);
         Console.WriteLine(
@@ -191,7 +185,8 @@ public static class SelfTest
             $"SELF-TEST day-night {(dayNightPassed ? "PASS" : "FAIL")} {dayNightDetail}");
 
         bool allPassed = dilemmaPassed && viewportPassed && spawnPassed &&
-                         graphicsPassed && controlsPassed && pedestriansPassed &&
+                         graphicsPassed && controlsPassed && pickerPassed &&
+                         pedestriansPassed &&
                          hudRushPassed && dayNightPassed;
         foreach (Layout layout in layouts)
         {
@@ -450,6 +445,171 @@ public static class SelfTest
             $"wrap={wrapped}";
         return countsOk && speedsOk && startRuleOk && forceOk &&
                pauseOk && speedScaleOk && resetOk && cloudOk;
+    }
+
+    /// <summary>
+    /// Layer 14 layout picker evidence: the menu starts open on the
+    /// default 1x1, digits 1-5 select exactly the verified layouts
+    /// (1/4/6/8/9 intersections, 3x2 marked recommended), invalid
+    /// digits are refused, play stays frozen until Enter confirms,
+    /// L reopens frozen, choosing another layout rebuilds a clean
+    /// deterministic state (time/counters zero, Normal, day), and
+    /// the centred panel stays inside the visible rect at normal,
+    /// wide, tall, and minimum 640x400 sizes.
+    /// </summary>
+    private static bool CheckLayoutPicker(out string detail)
+    {
+        var picker = new LayoutPicker();
+        bool defaultOk = picker.IsOpen &&
+            picker.SelectedIndex == CityLayouts.DefaultIndex &&
+            picker.Selected.Intersections == 1 &&
+            !picker.Reopen();
+
+        int[] expectedIntersections = { 1, 4, 6, 8, 9 };
+        bool choicesOk = CityLayouts.All.Length == 5 &&
+            CityLayouts.All[2].Recommended;
+        var choiceParts = new List<string>();
+        for (int digit = 1; digit <= 5; digit++)
+        {
+            bool selected = picker.Select(digit);
+            City city = picker.Selected.CreateCity();
+            bool ok = selected &&
+                picker.SelectedIndex == digit - 1 &&
+                picker.Selected.Intersections ==
+                    expectedIntersections[digit - 1] &&
+                city.Intersections.Count ==
+                    expectedIntersections[digit - 1];
+            choicesOk &= ok;
+            choiceParts.Add(
+                $"{digit}={picker.Selected.Name}/" +
+                $"{city.Intersections.Count}");
+        }
+        choicesOk &= !picker.Select(0) && !picker.Select(6) &&
+                     picker.SelectedIndex == 4;
+
+        // Frozen until Enter: while open MainWindow never calls
+        // Update, mirrored here by only advancing after Confirm.
+        picker.Select(3); // 3x2, the recommended safe layout
+        var sim = new TrafficSimulation(picker.Selected.CreateCity());
+        var controls = new SimulationControls();
+        bool frozenOk = picker.IsOpen && sim.SimulationTime == 0f &&
+                        sim.PassedCars == 0;
+        bool confirmOk = picker.Confirm() && !picker.IsOpen &&
+                         !picker.Confirm() && !picker.Select(1);
+        sim.Update(controls.ScaleDelta(2f));
+        frozenOk &= sim.SimulationTime > 0f;
+
+        // Dirty the state, reopen with L, pick another layout, and
+        // rebuild exactly as MainWindow.BuildLayout does.
+        sim.ToggleRushHour();
+        controls.ToggleNight();
+        controls.Faster();
+        bool reopenOk = picker.Reopen() && picker.IsOpen &&
+                        picker.Select(5);
+        var rebuilt = new TrafficSimulation(picker.Selected.CreateCity());
+        controls.Reset();
+        bool resetOk = rebuilt.Intersections.Count == 9 &&
+            rebuilt.SimulationTime == 0f && rebuilt.PassedCars == 0 &&
+            !rebuilt.RushHour &&
+            rebuilt.Pedestrians.CompletedCrossings == 0 &&
+            !controls.Paused && !controls.Night &&
+            controls.NightMix == 0f && controls.Speed == 1f;
+
+        // Rapid full switching cycle 1-2-3-4-5-1 with L/Enter
+        // around every step and wrong digits mixed in: no exception,
+        // correct intersection count after every rebuild.
+        bool cycleOk = true;
+        int cycleExceptions = 0;
+        try
+        {
+            picker.Confirm();
+            foreach (int digit in new[] { 1, 2, 3, 4, 5, 1 })
+            {
+                cycleOk &= picker.Reopen() && picker.IsOpen;
+                cycleOk &= !picker.Select(0) && !picker.Select(9);
+                cycleOk &= picker.Select(digit);
+                var cycleSim = new TrafficSimulation(
+                    picker.Selected.CreateCity());
+                cycleOk &= cycleSim.Intersections.Count ==
+                    expectedIntersections[digit - 1] &&
+                    cycleSim.SimulationTime == 0f &&
+                    !cycleSim.RushHour;
+                cycleOk &= picker.Confirm() && !picker.IsOpen;
+            }
+            // Repeated open/close without changing anything.
+            for (int i = 0; i < 5; i++)
+                cycleOk &= picker.Reopen() && picker.Confirm();
+        }
+        catch (Exception)
+        {
+            cycleExceptions++;
+        }
+        cycleOk &= cycleExceptions == 0;
+
+        // Menu geometry: centred, fully inside the visible rect.
+        bool geometryOk = true;
+        foreach ((int fbW, int fbH) in new[]
+                 { (1600, 1000), (1920, 800), (900, 1300), (640, 400) })
+        {
+            VisibleWorldRect visible = VisibleWorldRect.Calculate(
+                fbW, fbH, City.Width, City.Height);
+            var hud = new Hud();
+            hud.Build(visible, fbH, true, "1X",
+                new HudStats(false, false, 0, 0f, 0, 0, 0, 0f),
+                true, null, showLayoutPicker: true, selectedLayout: 2);
+            geometryOk &= hud.Batch.VertexCount > 0 &&
+                hud.PickerRect is not null &&
+                hud.PickerThumbnailIntersections.SequenceEqual(
+                    expectedIntersections);
+            if (hud.PickerRect is { } rect)
+            {
+                geometryOk &=
+                    rect.X >= visible.X0 - 0.5f &&
+                    rect.Y >= visible.Y0 - 0.5f &&
+                    rect.X + rect.Width <= visible.X1 + 0.5f &&
+                    rect.Y + rect.Height <= visible.Y1 + 0.5f &&
+                    Math.Abs(rect.X + rect.Width * 0.5f -
+                             visible.CentreX) < 1f &&
+                    Math.Abs(rect.Y + rect.Height * 0.5f -
+                             visible.CentreY) < 1f;
+            }
+        }
+
+        // S statistics toggle: hiding removes exactly the
+        // statistics panel (the right-margin one), help/status stay,
+        // and the simulation values behind it are untouched.
+        bool statsToggleOk;
+        {
+            VisibleWorldRect visible = VisibleWorldRect.Calculate(
+                1600, 1000, City.Width, City.Height);
+            var stats = new HudStats(false, false, 7, 1.5f, 10, 2, 3, 90f);
+            var shown = new Hud();
+            shown.Build(visible, 1000, false, "1X", stats, true, null);
+            var hidden = new Hud();
+            hidden.Build(visible, 1000, false, "1X", stats, true, null,
+                showStatistics: false);
+            float rightEdge = visible.X1 - 18f;
+            statsToggleOk =
+                shown.PanelRects.Count == hidden.PanelRects.Count + 1 &&
+                shown.PanelRects.Any(r =>
+                    Math.Abs(r.X + r.Width - rightEdge) < 30f) &&
+                !hidden.PanelRects.Any(r =>
+                    Math.Abs(r.X + r.Width - rightEdge) < 30f) &&
+                hidden.Batch.VertexCount > 0 &&
+                hidden.Batch.VertexCount < shown.Batch.VertexCount;
+        }
+
+        detail =
+            $"default1x1Open={defaultOk} " +
+            $"choices={string.Join(",", choiceParts)} " +
+            $"frozenUntilEnter={frozenOk && confirmOk} " +
+            $"reopenL={reopenOk} rebuildResets={resetOk} " +
+            $"switchCycle1to5to1={cycleOk} " +
+            $"thumbnailIntersections=1/4/6/8/9 " +
+            $"menuGeometry={geometryOk} statsToggleS={statsToggleOk}";
+        return defaultOk && choicesOk && frozenOk && confirmOk &&
+               reopenOk && resetOk && cycleOk && geometryOk &&
+               statsToggleOk;
     }
 
     /// <summary>

@@ -30,10 +30,14 @@ HUD (passed cars, average stopped wait, queue), continuous-stroke
 HUD text, Rush Hour on P (demand x1.5, green lengthened 6 s to 9 s
 at cycle boundaries, pedestrian-clearance all-red extension), and
 day/night on N (4 s fade, lit windows/lamp halos/headlights, visual
-only).
+only). Layer 14 (`feature/14-layout-picker`) opens on a layout
+choice menu (digits 1-5 for the five verified layouts 1x1-3x3
+with true miniature previews drawn from each layout's road data,
+Enter starts, L reopens frozen during play) and adds S to
+hide/show the statistics panel (visual only).
 
 ## Build and run
 
 - Open `PixelDrivers.sln` in Visual Studio and press F5, or run the project with the .NET SDK.
 - The project targets the framework declared in `PixelDrivers/PixelDrivers.csproj` and restores OpenTK from NuGet.
-- Controls: Space pause, +/- speed, C add car, T force signal, P rush hour, N day/night, R reset, H help, click intersection/road, mouse wheel speed, Esc closes. Pause/speed also freeze/scale pedestrians and the cloud shadow.
+- Controls: Space pause, +/- speed, C add car, T force signal, P rush hour, N day/night, R reset, H help, S statistics on/off, L layout menu (1-5 pick, Enter start), click intersection/road, mouse wheel speed, Esc closes. Pause/speed also freeze/scale pedestrians and the cloud shadow.

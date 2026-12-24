@@ -29,8 +29,14 @@ public sealed class MainWindow : GameWindow
 
     private bool _clampingWindowSize;
     private readonly SimulationControls _controls = new();
+    // Layer 14: opens on the layout menu, simulation frozen behind it.
+    private readonly LayoutPicker _picker = new();
+    private int _activeLayoutIndex = CityLayouts.DefaultIndex;
     private readonly Hud _hud = new();
     private bool _showHelp = true;
+    // Statistics panel preference (S): visual only, survives R and
+    // layout switches like the help preference does.
+    private bool _showStatistics = true;
     private string? _message;
     private float _messageSeconds;
     private readonly Matrix4 _view = Matrix4.Identity;
@@ -60,22 +66,54 @@ public sealed class MainWindow : GameWindow
             Path.Combine(shaderFolder, "basic.frag"));
         _renderer = new Renderer(_shader);
 
-        // Change these road lists to add/remove roads and their intersections.
-        // This is the configurable layout preserved from
-        // feature/configurable-intersections; default is one intersection.
-        _city = new City(
-            new[] { (730f, 870f) }, // vertical roads
-            new[] { (430f, 570f) }  // horizontal roads
-        );
-        _simulation = new TrafficSimulation(_city, CurrentVisibleRect());
         _signalBatch = new ShapeBatch();
-        _cloudBlobMeshes = _simulation.CloudShadow.BuildBlobMeshes();
+        // Layer 14: start on the layout menu previewing the default
+        // 1x1 layout; digit keys rebuild the preview, Enter starts.
+        BuildLayout(CityLayouts.DefaultIndex);
         foreach (VehicleType type in Enum.GetValues<VehicleType>())
             _carShadowMeshes[type] = Car.BuildShadowMesh(type);
         _buildingShadowMesh = BuildUnitSquare(Palette.CastShadow);
         _roofMesh = BuildRoofMesh();
 
         BuildCars();
+    }
+
+    /// <summary>
+    /// Layer 14: rebuild everything that depends on the city for the
+    /// chosen layout, from scratch, so no cars, pedestrians,
+    /// counters, Rush Hour, night, or cloud state leaks across
+    /// layouts. Controls return to a clean start (unpaused, 1x, day)
+    /// exactly like a fresh launch; car/building meshes are
+    /// layout-independent and kept.
+    /// </summary>
+    private void BuildLayout(int layoutIndex)
+    {
+        // Build the replacement fully before swapping anything in:
+        // if construction ever fails, the layout already running
+        // stays untouched, the menu highlight reverts to it, and
+        // the player sees a message instead of a crash. Rapid
+        // repeated switching is just this same clean rebuild.
+        try
+        {
+            City city = CityLayouts.All[layoutIndex].CreateCity();
+            var simulation =
+                new TrafficSimulation(city, CurrentVisibleRect());
+            List<ShapeBatch> cloudMeshes =
+                simulation.CloudShadow.BuildBlobMeshes();
+            _city = city;
+            _simulation = simulation;
+            _cloudAlphaScale = 1f;
+            _cloudBlobMeshes = cloudMeshes;
+            _activeLayoutIndex = layoutIndex;
+            _controls.Reset();
+            _message = null;
+            _messageSeconds = 0f;
+        }
+        catch (Exception) when (_city is not null)
+        {
+            _picker.RestoreSelection(_activeLayoutIndex);
+            ShowMessage("LAYOUT FAILED - KEPT CURRENT");
+        }
     }
 
     private void BuildCars()
@@ -98,6 +136,12 @@ public sealed class MainWindow : GameWindow
             if (_messageSeconds <= 0f)
                 _message = null;
         }
+
+        // Layer 14: menu open means frozen preview. Nothing advances
+        // (traffic, pedestrians, cloud, night fade) until Enter, and
+        // resize does not prepopulate behind the menu either.
+        if (_picker.IsOpen)
+            return;
 
         // Keep spawn/despawn off-screen for the current window shape,
         // even while paused, so commands never use a stale rect.
@@ -128,6 +172,50 @@ public sealed class MainWindow : GameWindow
     protected override void OnKeyDown(KeyboardKeyEventArgs e)
     {
         base.OnKeyDown(e);
+
+        // Layer 14 menu keys: digits pick a layout and rebuild the
+        // frozen preview immediately, Enter starts play, Esc still
+        // exits. Every other command is ignored behind the menu so
+        // nothing changes state the player cannot see.
+        if (_picker.IsOpen)
+        {
+            if (e.Key == Keys.Escape)
+            {
+                Close();
+                return;
+            }
+            if (e.IsRepeat)
+                return;
+            int digit = e.Key switch
+            {
+                Keys.D1 or Keys.KeyPad1 => 1,
+                Keys.D2 or Keys.KeyPad2 => 2,
+                Keys.D3 or Keys.KeyPad3 => 3,
+                Keys.D4 or Keys.KeyPad4 => 4,
+                Keys.D5 or Keys.KeyPad5 => 5,
+                _ => 0
+            };
+            if (_picker.Select(digit))
+            {
+                BuildLayout(_picker.SelectedIndex);
+                return;
+            }
+            if (e.Key is Keys.Enter or Keys.KeyPadEnter &&
+                _picker.Confirm())
+            {
+                // Pick up the current window shape before the first
+                // simulated frame, then play the chosen layout.
+                _simulation.SetVisibleRect(CurrentVisibleRect());
+                ShowMessage(
+                    $"LAYOUT {_picker.Selected.Name} " +
+                    $"{_picker.Selected.Intersections} " +
+                    (_picker.Selected.Intersections == 1
+                        ? "INTERSECTION"
+                        : "INTERSECTIONS"));
+            }
+            return;
+        }
+
         switch (e.Key)
         {
             case Keys.Escape:
@@ -179,6 +267,14 @@ public sealed class MainWindow : GameWindow
             case Keys.H when !e.IsRepeat:
                 _showHelp = !_showHelp;
                 break;
+            case Keys.S when !e.IsRepeat:
+                _showStatistics = !_showStatistics;
+                break;
+            case Keys.L when !e.IsRepeat:
+                // Reopen the layout menu frozen; Enter resumes, a
+                // digit rebuilds clean on the newly chosen layout.
+                _picker.Reopen();
+                break;
         }
     }
 
@@ -189,7 +285,7 @@ public sealed class MainWindow : GameWindow
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button != MouseButton.Left)
+        if (_picker.IsOpen || e.Button != MouseButton.Left)
             return;
         Vector2 world = ScreenToWorld(
             MousePosition, ClientSize, CurrentVisibleRect());
@@ -212,6 +308,8 @@ public sealed class MainWindow : GameWindow
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (_picker.IsOpen)
+            return;
         if (e.OffsetY > 0f)
             ShowMessage(_controls.Faster()
                 ? $"SPEED {_controls.SpeedLabel}"
@@ -361,7 +459,8 @@ public sealed class MainWindow : GameWindow
         }
 
         // Controls overlay last, anchored to the visible rect.
-        _hud.Build(visible, FramebufferSize.Y, _controls.Paused,
+        _hud.Build(visible, FramebufferSize.Y,
+            _controls.Paused || _picker.IsOpen,
             _controls.SpeedLabel,
             new HudStats(
                 _simulation.RushHour,
@@ -372,7 +471,8 @@ public sealed class MainWindow : GameWindow
                 _simulation.QueueCount,
                 _simulation.Pedestrians.CompletedCrossings,
                 _simulation.SimulationTime),
-            _showHelp, _message);
+            _showHelp, _message,
+            _picker.IsOpen, _picker.SelectedIndex, _showStatistics);
         _renderer.Draw(_hud.Batch, Matrix4.Identity, _view, projection,
             nightMix: night, nightExempt: 1f);
 
